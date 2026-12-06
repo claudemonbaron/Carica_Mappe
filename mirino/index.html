@@ -72,6 +72,7 @@
 <div id="giu">
   <button id="bFissa" class="su">Fissa</button>
   <button id="bZoom">1×</button>
+  <button id="bFoto">Foto</button>
   <button id="bCima">Cima</button>
   <button id="bImp">Impostazioni</button>
 </div>
@@ -298,6 +299,7 @@ function disegna() {
     if (parseFloat(IMP.corr)) p.push("corr. " + f1(parseFloat(IMP.corr), true));
     p.push("±" + f1(m.sd));
     $("info").textContent = p.join(" · ");
+    S.righe = [$("az").textContent + " " + $("tipo").textContent, p.join(" · ")];
     if (m.sd > 2.5) avv.push("lettura instabile: tieni fermo il telefono");
   }
   if (S.el != null && Math.abs(S.el) > 45) avv.push("telefono troppo inclinato: tienilo in verticale");
@@ -313,8 +315,54 @@ function disegna() {
     let t = "<b>" + esc(S.cima.nome) + "</b> " + (S.cima.quota || "") + " m · " + f2(d / 1000) + " km · vero " + f1(vero) + "°";
     if (raw != null) { const c = corretto(raw); if (c.geo != null) t += " · scarto " + f1(dif(c.geo, vero), true) + "°"; }
     $("cima").innerHTML = t; $("cima").style.display = "block";
-  } else $("cima").style.display = "none";
+    if (S.righe) S.righe[2] = $("cima").textContent;
+  } else { $("cima").style.display = "none"; if (S.righe) S.righe.length = Math.min(S.righe.length, 2); }
 }
+// ------------------------------------------------------------------ foto: quello che si vede + croce + valori
+async function foto() {
+  const v = $("vid");
+  if (!v.videoWidth) return;
+  const W = innerWidth, H = innerHeight, vw = v.videoWidth, vh = v.videoHeight;
+  const tr = v.srcObject && v.srcObject.getVideoTracks()[0];
+  const cssZ = parseFloat((v.style.transform.match(/scale\(([\d.]+)\)/) || [0, 1])[1]) || 1;
+  const sc = Math.max(W / vw, H / vh) * cssZ;              // pixel dello schermo per pixel del video
+  const sw = W / sc, sh = H / sc, sx = (vw - sw) / 2, sy = (vh - sh) / 2;
+  const k = Math.max(1, 1440 / sw), cw = Math.round(sw * k), ch = Math.round(sh * k);
+  const cv = document.createElement("canvas"); cv.width = cw; cv.height = ch;
+  const g = cv.getContext("2d");
+  g.drawImage(v, sx, sy, sw, sh, 0, 0, cw, ch);
+  const u = cw / 400;                                      // unita' di disegno
+  g.strokeStyle = "#ff2a2a"; g.lineWidth = 2 * u;
+  g.beginPath(); g.moveTo(cw / 2 - 60 * u, ch / 2); g.lineTo(cw / 2 + 60 * u, ch / 2);
+  g.moveTo(cw / 2, ch / 2 - 60 * u); g.lineTo(cw / 2, ch / 2 + 60 * u); g.stroke();
+  g.beginPath(); g.arc(cw / 2, ch / 2, 9 * u, 0, 2 * Math.PI); g.stroke();
+  const ora = new Date();
+  const righe = (S.righe || ["---"]).filter(Boolean).slice();
+  righe.push(ora.toLocaleDateString("it-IT") + " " + ora.toLocaleTimeString("it-IT") +
+    (S.pos ? " · " + S.pos.lat.toFixed(6) + ", " + S.pos.lon.toFixed(6) + " (±" + Math.round(S.pos.acc) + " m)" : "") +
+    " · zoom " + $("bZoom").textContent);
+  g.textBaseline = "top";
+  const fs = [22, 13, 13, 12];
+  let y = 8 * u, hh = 8 * u;
+  righe.forEach((t, i) => { hh += (fs[Math.min(i, 3)] + 5) * u; });
+  g.fillStyle = "rgba(0,0,0,.6)"; g.fillRect(0, 0, cw, hh + 6 * u);
+  righe.forEach((t, i) => {
+    const f = fs[Math.min(i, 3)];
+    g.font = (i === 0 ? "bold " : "") + f * u + "px -apple-system, Helvetica, Arial, sans-serif";
+    g.fillStyle = "#fff"; g.fillText(t, 10 * u, y, cw - 20 * u); y += (f + 5) * u;
+  });
+  g.font = 11 * u + "px -apple-system, Helvetica, Arial, sans-serif"; g.fillStyle = "rgba(255,255,255,.8)";
+  g.fillText("TopoRescue · Mirino", 10 * u, ch - 18 * u);
+  const nome = "mirino_" + ora.toISOString().slice(0, 19).replace(/[-:]/g, "").replace("T", "_") + ".jpg";
+  const blob = await new Promise(res => cv.toBlob(res, "image/jpeg", 0.92));
+  const file = new File([blob], nome, { type: "image/jpeg" });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try { await navigator.share({ files: [file], title: "Mirino" }); return; } catch (e) { if (e.name === "AbortError") return; }
+  }
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = nome;
+  document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
+}
+$("bFoto").onclick = foto;
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
 // ------------------------------------------------------------------ pulsanti
@@ -376,6 +424,13 @@ $("bFissa").onclick = () => {
   h += '<div class="riga"><button id="bRiprendi" class="su">Riprendi</button>' +
        (tara != null ? '<button id="bTara">Taratura: correzione ' + f1(tara, true) + '°</button>' : "") + "</div>";
   $("fisso").innerHTML = h; $("fisso").style.display = "block";
+  S.righe = [f1(geo ? c.geo : c.mag) + "° " + (geo ? "geografico" : "magnetico") + " (fissato, media " + f1(sec) + " s, ±" + f1(m.sd) + "°)",
+             [geo && c.mag != null ? "magn. " + f1(c.mag) + "°" : "", S.decl != null && geo ? "decl. " + f2(S.decl, true) : "",
+              parseFloat(IMP.corr) ? "corr. " + f1(parseFloat(IMP.corr), true) : ""].filter(Boolean).join(" · ")];
+  if (S.cima && S.pos && geo) S.righe.push(S.cima.nome + ": vero " + f1(azimutVero(S.pos.lat, S.pos.lon, S.cima.lat, S.cima.lon)) + "° · scarto " + f1(dif(c.geo, azimutVero(S.pos.lat, S.pos.lon, S.cima.lat, S.cima.lon)), true) + "°");
+  h = h.replace('<button id="bRiprendi"', '<button id="bFoto2">Foto</button><button id="bRiprendi"');
+  $("fisso").innerHTML = h;
+  $("bFoto2").onclick = foto;
   $("bRiprendi").onclick = () => { S.fermo = false; $("fisso").style.display = "none"; };
   if (tara != null) $("bTara").onclick = () => {
     if (!confirm("Correzione bussola " + f1(tara, true) + "°: la uso e la salvo?")) return;
