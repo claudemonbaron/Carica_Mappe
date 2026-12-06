@@ -97,6 +97,8 @@
   <select id="iRif"><option value="m">magnetico (normale)</option><option value="g">geografico</option></select>
   <label>Direzione calcolata con</label>
   <select id="iMet"><option value="auto">automatico</option><option value="B">asse della fotocamera (B)</option><option value="A">bussola del telefono diretta (A)</option></select>
+  <label>Stabilità della lettura (secondi di media sullo schermo: più alto = più calma, più lenta)</label>
+  <input id="iStab" type="text" inputmode="decimal">
   <label>Media delle letture per «Fissa» (secondi)</label>
   <input id="iMed" type="text" inputmode="decimal">
   <div class="riga"><button id="bSalva" class="su">Salva</button><button id="bChiudiImp">Chiudi</button></div>
@@ -122,7 +124,7 @@ const f1 = (x, s) => (s && x > 0 ? "+" : "") + x.toFixed(1).replace(".", ",");
 const f2 = (x, s) => (s && x > 0 ? "+" : "") + x.toFixed(2).replace(".", ",");
 
 // ------------------------------------------------------------------ impostazioni (localStorage, con try)
-const IMP = { corr: 0, gps: "1", rif: "m", met: "auto", med: 2 };
+const IMP = { corr: 0, gps: "1", rif: "m", met: "auto", med: 2, stab: 1.5 };
 function leggiImp() { try { Object.assign(IMP, JSON.parse(localStorage.getItem("mirino_imp") || "{}")); } catch (e) {} }
 function salvaImp() { try { localStorage.setItem("mirino_imp", JSON.stringify(IMP)); } catch (e) {} }
 leggiImp();
@@ -177,6 +179,7 @@ function suOrientamento(e, assoluto) {
   S.alfa = e.alpha; S.beta = e.beta; S.gamma = e.gamma;
   const cam = dirCamera(e.alpha, e.beta, e.gamma);
   S.el = cam.el;
+  S.lato = Math.asin(Math.max(-1, Math.min(1, -Math.cos(e.beta * RAD) * Math.sin(e.gamma * RAD)))) * DEG;   // asse x del telefono
   if (typeof e.webkitCompassHeading === "number" && !isNaN(e.webkitCompassHeading)) {   // iOS
     S.A = e.webkitCompassHeading; S.accA = e.webkitCompassAccuracy;
     // allineamento: col telefono quasi in piano la bussola iOS da' la direzione del lato alto -> scarto tra
@@ -210,9 +213,14 @@ function media(sec) {
   let s = 0, c = 0, n = 0;
   for (const [tt, v] of S.campioni) if (tt >= t) { s += Math.sin(v * RAD); c += Math.cos(v * RAD); n++; }
   if (!n) return null;
-  const m = norm(Math.atan2(s, c) * DEG);
-  let q = 0; for (const [tt, v] of S.campioni) if (tt >= t) q += dif(v, m) ** 2;
-  return { az: m, sd: Math.sqrt(q / n), n };
+  let m = norm(Math.atan2(s, c) * DEG);
+  // seconda passata senza i salti (oltre 6 gradi dalla prima media): col telefono in verticale gli angoli del
+  // browser ogni tanto saltano
+  let s2 = 0, c2 = 0, n2 = 0;
+  for (const [tt, v] of S.campioni) if (tt >= t && Math.abs(dif(v, m)) <= 6) { s2 += Math.sin(v * RAD); c2 += Math.cos(v * RAD); n2++; }
+  if (n2 >= Math.max(3, n / 2)) m = norm(Math.atan2(s2, c2) * DEG);
+  let q = 0, nq = 0; for (const [tt, v] of S.campioni) if (tt >= t && Math.abs(dif(v, m)) <= 6) { q += dif(v, m) ** 2; nq++; }
+  return { az: m, sd: nq ? Math.sqrt(q / nq) : 99, n: nq || n };
 }
 // azimut corretto: { mag, geo } (uno dei due puo' mancare)
 function corretto(raw) {
@@ -272,7 +280,7 @@ async function avviaCamera() {
 function disegna() {
   requestAnimationFrame(disegna);
   if (S.fermo) return;
-  const m = media(0.5), raw = m ? m.az : null;
+  const m = media(parseFloat(IMP.stab) || 1.5), raw = m ? m.az : null;
   const avv = [];
   if (raw == null) {
     $("az").textContent = "---,-°";
@@ -290,10 +298,10 @@ function disegna() {
     if (parseFloat(IMP.corr)) p.push("corr. " + f1(parseFloat(IMP.corr), true));
     p.push("±" + f1(m.sd));
     $("info").textContent = p.join(" · ");
-    if (m.sd > 1.5) avv.push("lettura instabile: tieni fermo il telefono");
+    if (m.sd > 2.5) avv.push("lettura instabile: tieni fermo il telefono");
   }
-  if (S.el != null && Math.abs(S.el) > 35) avv.push("telefono troppo inclinato: tienilo in verticale");
-  if (S.gamma != null && S.beta != null && Math.abs(S.beta) > 60 && Math.abs(S.gamma) > 12) avv.push("telefono storto di lato");
+  if (S.el != null && Math.abs(S.el) > 45) avv.push("telefono troppo inclinato: tienilo in verticale");
+  if (S.lato != null && Math.abs(S.lato) > 25) avv.push("telefono storto di lato");
   if (metodo() === "B" && S.A != null && Date.now() - S.offsetT > 120000) avv.push("da riallineare: un attimo in piano");
   if (IMP.gps === "1" && !S.pos) avv.push("in attesa del GPS" + (S.errGps ? " (" + S.errGps + ")" : ""));
   if (S.accA != null && S.accA > 10) avv.push("bussola poco precisa (" + Math.round(S.accA) + "°): muovi il telefono a 8");
@@ -325,10 +333,29 @@ $("bAvvia").onclick = async () => {
   $("avvio").style.display = "none";
   requestAnimationFrame(disegna);
 };
-$("bZoom").onclick = () => {
-  S.zoom = S.zoom === 1 ? 2 : S.zoom === 2 ? 4 : 1;
-  $("vid").style.transform = "scale(" + S.zoom + ")"; $("bZoom").textContent = S.zoom + "×";
-};
+function applicaZoom(z) {
+  S.zoom = Math.max(1, Math.min(10, z));
+  const tr = $("vid").srcObject && $("vid").srcObject.getVideoTracks()[0];
+  const cap = tr && tr.getCapabilities ? tr.getCapabilities() : {};
+  let css = S.zoom;
+  if (cap.zoom && cap.zoom.max > 1) {                          // zoom della fotocamera (piu' nitido)
+    const zh = Math.min(S.zoom, cap.zoom.max);
+    tr.applyConstraints({ advanced: [{ zoom: zh }] }).catch(() => {});
+    css = S.zoom / zh;
+  }
+  $("vid").style.transform = "scale(" + css + ")";
+  $("bZoom").textContent = (S.zoom < 10 ? S.zoom.toFixed(1).replace(".0", "").replace(".", ",") : "10") + "×";
+}
+$("bZoom").onclick = () => applicaZoom(S.zoom < 2 ? 2 : S.zoom < 4 ? 4 : S.zoom < 8 ? 8 : 1);
+// pizzico con due dita sull'immagine
+let pz = null;
+const dist2 = t => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+document.addEventListener("touchstart", e => { if (e.touches.length === 2) pz = { d: dist2(e.touches), z: S.zoom }; }, { passive: true });
+document.addEventListener("touchmove", e => {
+  if (pz && e.touches.length === 2) { e.preventDefault(); applicaZoom(pz.z * dist2(e.touches) / pz.d); }
+}, { passive: false });
+document.addEventListener("touchend", e => { if (e.touches.length < 2) pz = null; });
+["gesturestart", "gesturechange"].forEach(ev => document.addEventListener(ev, e => e.preventDefault()));
 $("bFissa").onclick = () => {
   const sec = parseFloat(IMP.med) || 2;
   const m = media(sec);
@@ -359,10 +386,11 @@ $("bFissa").onclick = () => {
 $("bImp").onclick = () => {
   $("iCorr").value = String(IMP.corr).replace(".", ","); $("iGps").value = IMP.gps; $("iRif").value = IMP.rif;
   $("iMet").value = IMP.met; $("iMed").value = String(IMP.med).replace(".", ",");
+  $("iStab").value = String(IMP.stab).replace(".", ",");
   const d = [];
   d.push("A (bussola del telefono): " + (S.A != null ? f1(S.A) + "°" + (S.accA != null ? " ±" + Math.round(S.accA) : "") : "—"));
   d.push("B (asse fotocamera): " + (S.B != null ? f1(S.B) + "°" : "—") + (S.offset != null ? " · allineato " + Math.round((Date.now() - S.offsetT) / 1000) + " s fa" : ""));
-  d.push("in uso: " + (metodo() || "—") + " · angoli α " + (S.alfa != null ? S.alfa.toFixed(0) : "—") + " β " + (S.beta != null ? S.beta.toFixed(0) : "—") + " γ " + (S.gamma != null ? S.gamma.toFixed(0) : "—") + " · elevazione " + (S.el != null ? f1(S.el) : "—") + "°");
+  d.push("in uso: " + (metodo() || "—") + " · lato " + (S.lato != null ? f1(S.lato) : "—") + "° · angoli α " + (S.alfa != null ? S.alfa.toFixed(0) : "—") + " β " + (S.beta != null ? S.beta.toFixed(0) : "—") + " γ " + (S.gamma != null ? S.gamma.toFixed(0) : "—") + " · elevazione " + (S.el != null ? f1(S.el) : "—") + "°");
   d.push("posizione: " + (S.pos ? S.pos.lat.toFixed(6) + ", " + S.pos.lon.toFixed(6) + " (±" + Math.round(S.pos.acc) + " m)" : "—") +
          " · declinazione " + (S.decl != null ? f2(S.decl, true) + "°" : "—"));
   $("diag").innerHTML = d.map(esc).join("<br>");
@@ -372,6 +400,7 @@ $("bSalva").onclick = () => {
   const c = parseFloat(String($("iCorr").value).replace(",", "."));
   IMP.corr = isNaN(c) ? 0 : c; IMP.rif = $("iRif").value; IMP.met = $("iMet").value;
   const md = parseFloat(String($("iMed").value).replace(",", ".")); IMP.med = isNaN(md) || md <= 0 ? 2 : Math.min(md, 10);
+  const sb = parseFloat(String($("iStab").value).replace(",", ".")); IMP.stab = isNaN(sb) || sb <= 0 ? 1.5 : Math.min(sb, 5);
   const g = $("iGps").value; if (g !== IMP.gps) { IMP.gps = g; if (g === "1") avviaGps(); else { S.pos = null; S.decl = null; } }
   salvaImp(); $("pImp").style.display = "none";
 };
