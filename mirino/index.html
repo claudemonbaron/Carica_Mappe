@@ -31,6 +31,7 @@
   #az { font-size:52px; font-weight:700; letter-spacing:1px; font-variant-numeric:tabular-nums; }
   #tipo { font-size:15px; opacity:.9; }
   #info { font-size:13px; opacity:.85; margin-top:2px; font-variant-numeric:tabular-nums; }
+  #calib { font-size:14px; font-weight:600; margin-top:2px; }
   #avv { font-size:14px; color:#ffd24a; margin-top:3px; min-height:1em; }
   #giu { position:fixed; left:0; right:0; bottom:0; padding:8px 8px calc(env(safe-area-inset-bottom) + 10px); background:var(--p);
     display:flex; gap:8px; justify-content:space-between; }
@@ -70,6 +71,7 @@
   <div id="az">---,-°</div>
   <div id="tipo">in attesa della bussola</div>
   <div id="info"></div>
+  <div id="calib"></div>
   <div id="avv"></div>
 </div>
 
@@ -320,7 +322,12 @@ function disegna() {
   if (S.lato != null && Math.abs(S.lato) > 25) avv.push("telefono storto di lato");
   if (metodo() === "B" && S.A != null && Date.now() - S.offsetT > 120000) avv.push("da riallineare: un attimo in piano");
   if (IMP.gps === "1" && !S.pos) avv.push("in attesa del GPS" + (S.errGps ? " (" + S.errGps + ")" : ""));
-  if (S.accA != null && S.accA > 10) avv.push("bussola poco precisa (" + Math.round(S.accA) + "°): muovi il telefono a 8");
+  // precisione dichiarata da iOS (webkitCompassAccuracy): l'unico segnale della calibrazione
+  if (S.accA != null && S.accA >= 0) {
+    const a = Math.round(S.accA), ok = a <= 5, medio = a <= 10;
+    $("calib").textContent = "Bussola ±" + a + "° · " + (ok ? "calibrata, basta" : medio ? "quasi: continua l'8" : "da calibrare: muovi il telefono a 8");
+    $("calib").style.color = ok ? "#2ee66b" : medio ? "#ffd24a" : "#ff5a5a";
+  } else if (S.A != null) { $("calib").textContent = "Bussola: precisione non dichiarata"; $("calib").style.color = "#ccc"; }
   $("avv").textContent = avv.join(" · ");
   // cima scelta
   if (S.cima && S.pos) {
