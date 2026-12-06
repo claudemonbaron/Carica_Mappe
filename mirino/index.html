@@ -54,6 +54,12 @@
   #fisso b { font-size:40px; }
   #fisso .riga { display:flex; gap:8px; margin-top:10px; }
   code { font-size:12px; }
+  #conto { position:fixed; left:50%; top:30%; transform:translate(-50%,-50%); font-size:90px; font-weight:800;
+    color:#fff; text-shadow:0 0 8px #000, 0 0 2px #000; pointer-events:none; display:none; }
+  #anteprima { position:fixed; inset:0; background:rgba(0,0,0,.94); display:none; flex-direction:column;
+    padding:calc(env(safe-area-inset-top) + 10px) 12px calc(env(safe-area-inset-bottom) + 12px); }
+  #anteprima img { flex:1; min-height:0; object-fit:contain; width:100%; }
+  #anteprima .riga { display:flex; gap:8px; margin-top:10px; }
 </style>
 </head>
 <body>
@@ -78,6 +84,10 @@
 </div>
 
 <div id="fisso"></div>
+<div id="conto"></div>
+<div id="anteprima"><p style="margin:0 0 6px;font-size:14px;opacity:.85">Foto fatta. «Salva / condividi» › Salva immagine,
+  oppure tieni il dito sull'immagine › Aggiungi a Foto.</p><img id="imgFoto" alt="foto">
+  <div class="riga"><button id="bSalvaFoto" class="su">Salva / condividi</button><button id="bChiudiFoto">Chiudi</button></div></div>
 
 <div id="avvio" class="pann" style="display:flex">
   <h2>TopoRescue · Mirino (prova)</h2>
@@ -102,7 +112,9 @@
   <select id="iMet"><option value="auto">automatico</option><option value="B">asse della fotocamera (B)</option><option value="A">bussola del telefono diretta (A)</option></select>
   <label>Stabilità della lettura (secondi di media sullo schermo: più alto = più calma, più lenta)</label>
   <input id="iStab" type="text" inputmode="decimal">
-  <label>Media delle letture per «Fissa» (secondi)</label>
+  <label>Attesa dopo il tocco, per Fissa e Foto (secondi: il telefono si riassesta)</label>
+  <input id="iAtt" type="text" inputmode="decimal">
+  <label>Media delle letture per «Fissa» (secondi, misurate dopo l'attesa)</label>
   <input id="iMed" type="text" inputmode="decimal">
   <div class="riga"><button id="bSalva" class="su">Salva</button><button id="bChiudiImp">Chiudi</button></div>
   <p id="diag"></p>
@@ -127,7 +139,7 @@ const f1 = (x, s) => (s && x > 0 ? "+" : "") + x.toFixed(1).replace(".", ",");
 const f2 = (x, s) => (s && x > 0 ? "+" : "") + x.toFixed(2).replace(".", ",");
 
 // ------------------------------------------------------------------ impostazioni (localStorage, con try)
-const IMP = { corr: 0, gps: "1", rif: "m", met: "auto", med: 2, stab: 1.5 };
+const IMP = { corr: 0, gps: "1", rif: "m", met: "auto", med: 2, stab: 1.5, att: 3 };
 function leggiImp() { try { Object.assign(IMP, JSON.parse(localStorage.getItem("mirino_imp") || "{}")); } catch (e) {} }
 function salvaImp() { try { localStorage.setItem("mirino_imp", JSON.stringify(IMP)); } catch (e) {} }
 leggiImp(); IMP.corr = Math.round(dif(parseFloat(IMP.corr) || 0, 0) * 10) / 10;   // 355 salvato prima -> -5
@@ -320,6 +332,21 @@ function disegna() {
     if (S.righe) S.righe[2] = $("cima").textContent;
   } else { $("cima").style.display = "none"; if (S.righe) S.righe.length = Math.min(S.righe.length, 2); }
 }
+// ------------------------------------------------------------------ attesa dopo il tocco
+let contoAttivo = null;
+function conto(sec, testo, poi) {
+  if (contoAttivo) { clearInterval(contoAttivo); contoAttivo = null; $("conto").style.display = "none"; return; }  // ritocco = annulla
+  let n = Math.ceil(sec);
+  if (n <= 0) { poi(); return; }
+  $("conto").textContent = n; $("conto").style.display = "block";
+  contoAttivo = setInterval(() => {
+    n--;
+    if (n > 0) { $("conto").textContent = n; return; }
+    clearInterval(contoAttivo); contoAttivo = null;
+    $("conto").textContent = testo; setTimeout(() => { if (!contoAttivo) $("conto").style.display = "none"; }, 700);
+    poi();
+  }, 1000);
+}
 // ------------------------------------------------------------------ foto: quello che si vede + croce + valori
 async function foto() {
   const v = $("vid");
@@ -357,14 +384,23 @@ async function foto() {
   g.fillText("TopoRescue · Mirino", 10 * u, ch - 18 * u);
   const nome = "mirino_" + ora.toISOString().slice(0, 19).replace(/[-:]/g, "").replace("T", "_") + ".jpg";
   const blob = await new Promise(res => cv.toBlob(res, "image/jpeg", 0.92));
-  const file = new File([blob], nome, { type: "image/jpeg" });
+  S.foto = { blob, nome };
+  if (S.fotoUrl) URL.revokeObjectURL(S.fotoUrl);
+  S.fotoUrl = URL.createObjectURL(blob);
+  $("imgFoto").src = S.fotoUrl; $("anteprima").style.display = "flex";
+}
+async function salvaFoto() {           // con un tocco (Apple non permette di salvare senza)
+  if (!S.foto) return;
+  const file = new File([S.foto.blob], S.foto.nome, { type: "image/jpeg" });
   if (navigator.canShare && navigator.canShare({ files: [file] })) {
     try { await navigator.share({ files: [file], title: "Mirino" }); return; } catch (e) { if (e.name === "AbortError") return; }
   }
-  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = nome;
-  document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
+  const a = document.createElement("a"); a.href = S.fotoUrl; a.download = S.foto.nome;
+  document.body.appendChild(a); a.click(); setTimeout(() => a.remove(), 4000);
 }
-$("bFoto").onclick = foto;
+$("bSalvaFoto").onclick = salvaFoto;
+$("bChiudiFoto").onclick = () => { $("anteprima").style.display = "none"; };
+$("bFoto").onclick = () => conto(parseFloat(IMP.att) || 0, "📷", foto);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
 // ------------------------------------------------------------------ pulsanti
@@ -406,8 +442,12 @@ document.addEventListener("touchmove", e => {
 }, { passive: false });
 document.addEventListener("touchend", e => { if (e.touches.length < 2) pz = null; });
 ["gesturestart", "gesturechange"].forEach(ev => document.addEventListener(ev, e => e.preventDefault()));
-$("bFissa").onclick = () => {
+$("bFissa").onclick = () => conto(parseFloat(IMP.att) || 0, "misuro", () => {
   const sec = parseFloat(IMP.med) || 2;
+  $("avv").textContent = "misuro per " + f1(sec) + " s: tieni fermo";
+  setTimeout(() => { $("conto").style.display = "none"; fissaOra(sec); }, sec * 1000);
+});
+function fissaOra(sec) {
   const m = media(sec);
   if (!m) return;
   S.fermo = true;
@@ -432,18 +472,19 @@ $("bFissa").onclick = () => {
   if (S.cima && S.pos && geo) S.righe.push(S.cima.nome + ": vero " + f1(azimutVero(S.pos.lat, S.pos.lon, S.cima.lat, S.cima.lon)) + "° · scarto " + f1(dif(c.geo, azimutVero(S.pos.lat, S.pos.lon, S.cima.lat, S.cima.lon)), true) + "°");
   h = h.replace('<button id="bRiprendi"', '<button id="bFoto2">Foto</button><button id="bRiprendi"');
   $("fisso").innerHTML = h;
-  $("bFoto2").onclick = foto;
+  $("bFoto2").onclick = () => conto(parseFloat(IMP.att) || 0, "📷", foto);
   $("bRiprendi").onclick = () => { S.fermo = false; $("fisso").style.display = "none"; };
   if (tara != null) $("bTara").onclick = () => {
     if (!confirm("Correzione bussola " + f1(tara, true) + "°: la uso e la salvo?")) return;
     IMP.corr = Math.round(dif(tara, 0) * 10) / 10; salvaImp();
     S.fermo = false; $("fisso").style.display = "none";
   };
-};
+}
 $("bImp").onclick = () => {
   $("iCorr").value = String(IMP.corr).replace(".", ","); $("iGps").value = IMP.gps; $("iRif").value = IMP.rif;
   $("iMet").value = IMP.met; $("iMed").value = String(IMP.med).replace(".", ",");
   $("iStab").value = String(IMP.stab).replace(".", ",");
+  $("iAtt").value = String(IMP.att).replace(".", ",");
   const d = [];
   d.push("A (bussola del telefono): " + (S.A != null ? f1(S.A) + "°" + (S.accA != null ? " ±" + Math.round(S.accA) : "") : "—"));
   d.push("B (asse fotocamera): " + (S.B != null ? f1(S.B) + "°" : "—") + (S.offset != null ? " · allineato " + Math.round((Date.now() - S.offsetT) / 1000) + " s fa" : ""));
@@ -458,6 +499,7 @@ $("bSalva").onclick = () => {
   IMP.corr = isNaN(c) ? 0 : Math.round(dif(c, 0) * 10) / 10;      // sempre tra -180 e +180 IMP.rif = $("iRif").value; IMP.met = $("iMet").value;
   const md = parseFloat(String($("iMed").value).replace(",", ".")); IMP.med = isNaN(md) || md <= 0 ? 2 : Math.min(md, 10);
   const sb = parseFloat(String($("iStab").value).replace(",", ".")); IMP.stab = isNaN(sb) || sb <= 0 ? 1.5 : Math.min(sb, 5);
+  const at = parseFloat(String($("iAtt").value).replace(",", ".")); IMP.att = isNaN(at) || at < 0 ? 3 : Math.min(at, 15);
   const g = $("iGps").value; if (g !== IMP.gps) { IMP.gps = g; if (g === "1") avviaGps(); else { S.pos = null; S.decl = null; } }
   salvaImp(); $("pImp").style.display = "none";
 };
