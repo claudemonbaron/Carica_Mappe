@@ -91,7 +91,9 @@
 <div id="pImp" class="pann">
   <h2>Impostazioni</h2>
   <label>Correzione bussola (gradi, aggiunta all'azimut letto)</label>
-  <input id="iCorr" type="text" inputmode="decimal">
+  <div style="display:flex;gap:8px"><button id="bSegno" type="button" style="flex:0 0 64px;font-size:22px">±</button>
+  <input id="iCorr" type="text" inputmode="decimal" style="flex:1"></div>
+  <p style="margin:4px 0 0">Il tasto ± cambia il segno (la tastiera dell'iPhone non ha il meno). 355 vale come −5.</p>
   <label>Posizione GPS (per l'azimut geografico e le cime)</label>
   <select id="iGps"><option value="1">usa la posizione</option><option value="0">non usarla: azimut magnetico</option></select>
   <label>Il browser dà l'azimut rispetto al nord</label>
@@ -128,7 +130,7 @@ const f2 = (x, s) => (s && x > 0 ? "+" : "") + x.toFixed(2).replace(".", ",");
 const IMP = { corr: 0, gps: "1", rif: "m", met: "auto", med: 2, stab: 1.5 };
 function leggiImp() { try { Object.assign(IMP, JSON.parse(localStorage.getItem("mirino_imp") || "{}")); } catch (e) {} }
 function salvaImp() { try { localStorage.setItem("mirino_imp", JSON.stringify(IMP)); } catch (e) {} }
-leggiImp();
+leggiImp(); IMP.corr = Math.round(dif(parseFloat(IMP.corr) || 0, 0) * 10) / 10;   // 355 salvato prima -> -5
 
 // ------------------------------------------------------------------ stato
 const S = { A: null, B: null, alfa: null, beta: null, gamma: null, ass: false, offset: null, offsetT: 0, accA: null,
@@ -434,7 +436,7 @@ $("bFissa").onclick = () => {
   $("bRiprendi").onclick = () => { S.fermo = false; $("fisso").style.display = "none"; };
   if (tara != null) $("bTara").onclick = () => {
     if (!confirm("Correzione bussola " + f1(tara, true) + "°: la uso e la salvo?")) return;
-    IMP.corr = Math.round(tara * 10) / 10; salvaImp();
+    IMP.corr = Math.round(dif(tara, 0) * 10) / 10; salvaImp();
     S.fermo = false; $("fisso").style.display = "none";
   };
 };
@@ -452,12 +454,16 @@ $("bImp").onclick = () => {
   $("pImp").style.display = "block";
 };
 $("bSalva").onclick = () => {
-  const c = parseFloat(String($("iCorr").value).replace(",", "."));
-  IMP.corr = isNaN(c) ? 0 : c; IMP.rif = $("iRif").value; IMP.met = $("iMet").value;
+  const c = parseFloat(String($("iCorr").value).replace(",", ".").replace("−", "-"));
+  IMP.corr = isNaN(c) ? 0 : Math.round(dif(c, 0) * 10) / 10;      // sempre tra -180 e +180 IMP.rif = $("iRif").value; IMP.met = $("iMet").value;
   const md = parseFloat(String($("iMed").value).replace(",", ".")); IMP.med = isNaN(md) || md <= 0 ? 2 : Math.min(md, 10);
   const sb = parseFloat(String($("iStab").value).replace(",", ".")); IMP.stab = isNaN(sb) || sb <= 0 ? 1.5 : Math.min(sb, 5);
   const g = $("iGps").value; if (g !== IMP.gps) { IMP.gps = g; if (g === "1") avviaGps(); else { S.pos = null; S.decl = null; } }
   salvaImp(); $("pImp").style.display = "none";
+};
+$("bSegno").onclick = () => {
+  const t = String($("iCorr").value).trim();
+  $("iCorr").value = t.startsWith("-") || t.startsWith("−") ? t.slice(1) : "-" + (t || "0");
 };
 $("bChiudiImp").onclick = () => { $("pImp").style.display = "none"; };
 function mostraLista() {
