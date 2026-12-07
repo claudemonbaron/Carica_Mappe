@@ -359,9 +359,12 @@ function conto(sec, testo, poi) {
   }, 1000);
 }
 // ------------------------------------------------------------------ foto: quello che si vede + croce + valori
-async function foto() {
+// cattura(): solo l'immagine, come si vede (stesso zoom). componi(): croce e valori sopra, poi anteprima.
+// 7/12: con Fissa l'immagine si prende da sola alla fine dell'attesa (quando si comincia a misurare), cosi'
+// la foto e' quella mirata e non quella del momento in cui si tocca il pulsante.
+function cattura() {
   const v = $("vid");
-  if (!v.videoWidth) return;
+  if (!v.videoWidth) return null;
   const W = innerWidth, H = innerHeight, vw = v.videoWidth, vh = v.videoHeight;
   const tr = v.srcObject && v.srcObject.getVideoTracks()[0];
   const cssZ = parseFloat((v.style.transform.match(/scale\(([\d.]+)\)/) || [0, 1])[1]) || 1;
@@ -371,17 +374,26 @@ async function foto() {
   const cv = document.createElement("canvas"); cv.width = cw; cv.height = ch;
   const g = cv.getContext("2d");
   g.drawImage(v, sx, sy, sw, sh, 0, 0, cw, ch);
+  return { cv, zoom: $("bZoom").textContent, ora: new Date(), pos: S.pos };
+}
+async function foto(base, righeDate, mostra) {
+  base = base || cattura();
+  if (!base) return;
+  const cw = base.cv.width, ch = base.cv.height;
+  const cv = document.createElement("canvas"); cv.width = cw; cv.height = ch;
+  const g = cv.getContext("2d");
+  g.drawImage(base.cv, 0, 0);
   const u = cw / 400;                                      // unita' di disegno
   g.strokeStyle = "#ff2a2a"; g.lineWidth = Math.max(1, 0.7 * u);
   const X = cw / 2, Y = ch / 2;
   g.beginPath(); g.moveTo(X - 60 * u, Y); g.lineTo(X - 12 * u, Y); g.moveTo(X + 12 * u, Y); g.lineTo(X + 60 * u, Y);
   g.moveTo(X, Y - 60 * u); g.lineTo(X, Y - 12 * u); g.moveTo(X, Y + 12 * u); g.lineTo(X, Y + 60 * u); g.stroke();
   g.fillStyle = "#ff2a2a"; g.beginPath(); g.arc(X, Y, Math.max(1, 0.8 * u), 0, 2 * Math.PI); g.fill();
-  const ora = new Date();
-  const righe = (S.righe || ["---"]).filter(Boolean).slice();
+  const ora = base.ora, pos = base.pos;
+  const righe = (righeDate || S.righe || ["---"]).filter(Boolean).slice();
   righe.push(ora.toLocaleDateString("it-IT") + " " + ora.toLocaleTimeString("it-IT") +
-    (S.pos ? " · " + S.pos.lat.toFixed(6) + ", " + S.pos.lon.toFixed(6) + " (±" + Math.round(S.pos.acc) + " m)" : "") +
-    " · zoom " + $("bZoom").textContent);
+    (pos ? " · " + pos.lat.toFixed(6) + ", " + pos.lon.toFixed(6) + " (±" + Math.round(pos.acc) + " m)" : "") +
+    " · zoom " + base.zoom);
   g.textBaseline = "top";
   const fs = [22, 13, 13, 12];
   let y = 8 * u, hh = 8 * u;
@@ -399,7 +411,8 @@ async function foto() {
   S.foto = { blob, nome };
   if (S.fotoUrl) URL.revokeObjectURL(S.fotoUrl);
   S.fotoUrl = URL.createObjectURL(blob);
-  $("imgFoto").src = S.fotoUrl; $("anteprima").style.display = "flex";
+  $("imgFoto").src = S.fotoUrl;
+  if (mostra !== false) $("anteprima").style.display = "flex";
 }
 async function salvaFoto() {           // con un tocco (Apple non permette di salvare senza)
   if (!S.foto) return;
@@ -412,7 +425,7 @@ async function salvaFoto() {           // con un tocco (Apple non permette di sa
 }
 $("bSalvaFoto").onclick = salvaFoto;
 $("bChiudiFoto").onclick = () => { $("anteprima").style.display = "none"; };
-$("bFoto").onclick = () => conto(parseFloat(IMP.att) || 0, "📷", foto);
+$("bFoto").onclick = () => conto(parseFloat(IMP.att) || 0, "📷", () => foto());
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
 // ------------------------------------------------------------------ pulsanti
@@ -457,6 +470,7 @@ document.addEventListener("touchend", e => { if (e.touches.length < 2) pz = null
 $("bFissa").onclick = () => conto(parseFloat(IMP.att) || 0, "misuro", () => {
   const sec = parseFloat(IMP.med) || 2;
   $("avv").textContent = "misuro per " + f1(sec) + " s: tieni fermo";
+  S.scatto = cattura();                                   // l'immagine mirata, presa da sola
   setTimeout(() => { $("conto").style.display = "none"; fissaOra(sec); }, sec * 1000);
 });
 function fissaOra(sec) {
@@ -482,9 +496,13 @@ function fissaOra(sec) {
              [geo && c.mag != null ? "magn. " + f1(c.mag) + "°" : "", S.decl != null && geo ? "decl. " + f2(S.decl, true) : "",
               parseFloat(IMP.corr) ? "corr. " + f1(parseFloat(IMP.corr), true) : ""].filter(Boolean).join(" · ")];
   if (S.cima && S.pos && geo) S.righe.push(S.cima.nome + ": vero " + f1(azimutVero(S.pos.lat, S.pos.lon, S.cima.lat, S.cima.lon)) + "° · scarto " + f1(dif(c.geo, azimutVero(S.pos.lat, S.pos.lon, S.cima.lat, S.cima.lon)), true) + "°");
-  h = h.replace('<button id="bRiprendi"', '<button id="bFoto2">Foto</button><button id="bRiprendi"');
-  $("fisso").innerHTML = h;
-  $("bFoto2").onclick = () => conto(parseFloat(IMP.att) || 0, "📷", foto);
+  if (S.scatto) {                                          // foto gia' scattata all'inizio della misura
+    h = h.replace('<button id="bRiprendi"', '<button id="bFoto2">Vedi foto</button><button id="bRiprendi"');
+    $("fisso").innerHTML = h;
+    const base = S.scatto; S.scatto = null;
+    foto(base, S.righe.slice(), false);
+    $("bFoto2").onclick = () => { $("anteprima").style.display = "flex"; };
+  } else $("fisso").innerHTML = h;
   $("bRiprendi").onclick = () => { S.fermo = false; $("fisso").style.display = "none"; };
   if (tara != null) $("bTara").onclick = () => {
     if (!confirm("Correzione bussola " + f1(tara, true) + "°: la uso e la salvo?")) return;
