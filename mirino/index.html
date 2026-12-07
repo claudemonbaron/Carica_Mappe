@@ -123,7 +123,7 @@
 
 <div id="pImp" class="pann">
   <h2>Impostazioni</h2>
-  <label>Correzione bussola (gradi, aggiunta all'azimut letto)</label>
+  <label>Correzione bussola, col segno (gradi aggiunti all'azimut letto: se legge troppo alto, meno; es. -3,0)</label>
   <div style="display:flex;gap:8px"><button id="bSegno" type="button" style="flex:0 0 64px;font-size:22px">±</button>
   <input id="iCorr" type="text" inputmode="decimal" style="flex:1"></div>
   <p style="margin:4px 0 0">Il tasto ± cambia il segno (la tastiera dell'iPhone non ha il meno). 355 vale come −5.</p>
@@ -557,7 +557,7 @@ function fissaOra(sec) {
   };
 }
 $("bImp").onclick = () => {
-  $("iCorr").value = String(IMP.corr).replace(".", ","); $("iGps").value = IMP.gps; $("iRif").value = IMP.rif;
+  $("iCorr").value = f1(parseFloat(IMP.corr) || 0, true);   // sempre col segno: +5,0 / -3,0 $("iGps").value = IMP.gps; $("iRif").value = IMP.rif;
   $("iMet").value = IMP.met; $("iMed").value = String(IMP.med).replace(".", ",");
   $("iStab").value = String(IMP.stab).replace(".", ",");
   $("iAtt").value = String(IMP.att).replace(".", ",");
@@ -584,7 +584,8 @@ $("bSalva").onclick = () => {
 };
 $("bSegno").onclick = () => {
   const t = String($("iCorr").value).trim();
-  $("iCorr").value = t.startsWith("-") || t.startsWith("−") ? t.slice(1) : "-" + (t || "0");
+  const n = t.replace(/^[+\-−]/, "") || "0";
+  $("iCorr").value = (t.startsWith("-") || t.startsWith("−") ? "+" : "-") + n;
 };
 $("bChiudiImp").onclick = () => { $("pImp").style.display = "none"; };
 function mostraLista() {
