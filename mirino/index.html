@@ -18,14 +18,17 @@
 <style>
   :root { --r:#ff2a2a; --g:#2ee66b; --t:#fff; --p:rgba(0,0,0,.62); }
   * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
-  html,body { margin:0; height:100%; background:#000; color:var(--t); overflow:hidden;
+  html,body { margin:0; height:100%; background:#000; color:var(--t); overflow:hidden; touch-action:none;
     font:16px/1.3 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif; }
   #vid { position:fixed; inset:0; width:100%; height:100%; object-fit:cover; transform-origin:50% 50%; }
   #croce { position:fixed; left:50%; top:50%; width:0; height:0; pointer-events:none; }
-  #croce:before,#croce:after { content:""; position:absolute; background:var(--r); box-shadow:0 0 2px #000; }
-  #croce:before { left:-60px; top:-1px; width:120px; height:2px; }
-  #croce:after { left:-1px; top:-60px; width:2px; height:120px; }
-  #croce i { position:absolute; left:-9px; top:-9px; width:18px; height:18px; border:2px solid var(--r); border-radius:50%; }
+  /* croce fine (1 px) col centro libero, per non coprire la cima; puntino di 2 px al centro */
+  #croce b { position:absolute; background:var(--r); box-shadow:0 0 1px #000; }
+  #croce .o1 { left:-60px; top:-0.5px; width:48px; height:1px; }
+  #croce .o2 { left:12px; top:-0.5px; width:48px; height:1px; }
+  #croce .v1 { left:-0.5px; top:-60px; width:1px; height:48px; }
+  #croce .v2 { left:-0.5px; top:12px; width:1px; height:48px; }
+  #croce i { position:absolute; left:-1px; top:-1px; width:2px; height:2px; background:var(--r); border-radius:50%; }
   #su { position:fixed; left:0; right:0; top:0; padding:calc(env(safe-area-inset-top) + 8px) 12px 8px; background:var(--p);
     text-align:center; }
   #az { font-size:52px; font-weight:700; letter-spacing:1px; font-variant-numeric:tabular-nums; }
@@ -65,7 +68,7 @@
 </head>
 <body>
 <video id="vid" autoplay playsinline muted></video>
-<div id="croce"><i></i></div>
+<div id="croce"><b class="o1"></b><b class="o2"></b><b class="v1"></b><b class="v2"></b><i></i></div>
 
 <div id="su">
   <div id="az">---,-°</div>
@@ -324,9 +327,10 @@ function disegna() {
   if (IMP.gps === "1" && !S.pos) avv.push("in attesa del GPS" + (S.errGps ? " (" + S.errGps + ")" : ""));
   // precisione dichiarata da iOS (webkitCompassAccuracy): l'unico segnale della calibrazione
   if (S.accA != null && S.accA >= 0) {
-    const a = Math.round(S.accA), ok = a <= 5, medio = a <= 10;
-    $("calib").textContent = "Bussola ±" + a + "° · " + (ok ? "calibrata, basta" : medio ? "quasi: continua l'8" : "da calibrare: muovi il telefono a 8");
-    $("calib").style.color = ok ? "#2ee66b" : medio ? "#ffd24a" : "#ff5a5a";
+    // 7/12: iOS da' una stima a gradini e spesso resta a 10 anche con la bussola buona: conta lo scarto su una cima
+    const a = Math.round(S.accA), male = a > 15;
+    $("calib").textContent = "stima iOS ±" + a + "°" + (male ? " · da calibrare: 8 all'aperto, lontano dal ferro" : " · la prova vera e' lo scarto su una cima");
+    $("calib").style.color = male ? "#ff5a5a" : "#ccc";
   } else if (S.A != null) { $("calib").textContent = "Bussola: precisione non dichiarata"; $("calib").style.color = "#ccc"; }
   $("avv").textContent = avv.join(" · ");
   // cima scelta
@@ -368,10 +372,11 @@ async function foto() {
   const g = cv.getContext("2d");
   g.drawImage(v, sx, sy, sw, sh, 0, 0, cw, ch);
   const u = cw / 400;                                      // unita' di disegno
-  g.strokeStyle = "#ff2a2a"; g.lineWidth = 2 * u;
-  g.beginPath(); g.moveTo(cw / 2 - 60 * u, ch / 2); g.lineTo(cw / 2 + 60 * u, ch / 2);
-  g.moveTo(cw / 2, ch / 2 - 60 * u); g.lineTo(cw / 2, ch / 2 + 60 * u); g.stroke();
-  g.beginPath(); g.arc(cw / 2, ch / 2, 9 * u, 0, 2 * Math.PI); g.stroke();
+  g.strokeStyle = "#ff2a2a"; g.lineWidth = Math.max(1, 0.7 * u);
+  const X = cw / 2, Y = ch / 2;
+  g.beginPath(); g.moveTo(X - 60 * u, Y); g.lineTo(X - 12 * u, Y); g.moveTo(X + 12 * u, Y); g.lineTo(X + 60 * u, Y);
+  g.moveTo(X, Y - 60 * u); g.lineTo(X, Y - 12 * u); g.moveTo(X, Y + 12 * u); g.lineTo(X, Y + 60 * u); g.stroke();
+  g.fillStyle = "#ff2a2a"; g.beginPath(); g.arc(X, Y, Math.max(1, 0.8 * u), 0, 2 * Math.PI); g.fill();
   const ora = new Date();
   const righe = (S.righe || ["---"]).filter(Boolean).slice();
   righe.push(ora.toLocaleDateString("it-IT") + " " + ora.toLocaleTimeString("it-IT") +
