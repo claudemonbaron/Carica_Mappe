@@ -23,6 +23,7 @@
   #vid { position:fixed; inset:0; width:100%; height:100%; object-fit:cover; transform-origin:50% 50%; }
   /* inquadratura quadrata (impostazione): riquadro di lato pari al lato corto dello schermo, al centro */
   body.quadro #vid { inset:auto; left:calc(50% - 50vmin); top:calc(50% - 50vmin); width:100vmin; height:100vmin; }
+  #ovl { position:fixed; left:0; top:0; width:100%; height:100%; pointer-events:none; }
   #croce { position:fixed; left:50%; top:50%; width:0; height:0; pointer-events:none; }
   /* croce fine (1 px) col centro libero, per non coprire la cima; puntino di 2 px al centro */
   #croce b { position:absolute; background:var(--r); box-shadow:0 0 1px #000; }
@@ -85,6 +86,7 @@
 </head>
 <body>
 <video id="vid" autoplay playsinline muted></video>
+<canvas id="ovl"></canvas>
 <div id="croce"><b class="o1"></b><b class="o2"></b><b class="v1"></b><b class="v2"></b><i></i></div>
 
 <div id="su">
@@ -139,6 +141,11 @@
   <input id="iAtt" type="text" inputmode="decimal">
   <label>Media delle letture per «Fissa» (secondi, misurate dopo l'attesa)</label>
   <input id="iMed" type="text" inputmode="decimal">
+  <label>Orizzonte e nomi delle cime</label>
+  <select id="iOriz"><option value="1">sì</option><option value="0">no</option></select>
+  <label>Campo visivo della fotocamera a 1× (gradi, lato lungo; si tara con le cime)</label>
+  <input id="iFov" type="text" inputmode="decimal">
+  <button id="bAzzera" type="button" style="margin-top:10px;width:100%">Azzera l'allineamento all'orizzonte</button>
   <label>Inquadratura</label>
   <select id="iInq"><option value="p">tutto schermo</option><option value="q">quadrata 1:1</option></select>
   <div class="riga"><button id="bSalva" class="su">Salva</button><button id="bChiudiImp">Chiudi</button></div>
@@ -164,14 +171,15 @@ const f1 = (x, s) => (s && x > 0 ? "+" : "") + x.toFixed(1).replace(".", ",");
 const f2 = (x, s) => (s && x > 0 ? "+" : "") + x.toFixed(2).replace(".", ",");
 
 // ------------------------------------------------------------------ impostazioni (localStorage, con try)
-const IMP = { corr: 0, gps: "1", rif: "m", met: "auto", med: 2, stab: 1.5, att: 3, inq: "p" };
+const IMP = { corr: 0, gps: "1", rif: "m", met: "auto", med: 2, stab: 1.5, att: 3, inq: "p", oriz: "1", fov: 68 };
 function leggiImp() { try { Object.assign(IMP, JSON.parse(localStorage.getItem("mirino_imp") || "{}")); } catch (e) {} }
 function salvaImp() { try { localStorage.setItem("mirino_imp", JSON.stringify(IMP)); } catch (e) {} }
 leggiImp(); IMP.corr = Math.round(dif(parseFloat(IMP.corr) || 0, 0) * 10) / 10;   // 355 salvato prima -> -5
 
 // ------------------------------------------------------------------ stato
 const S = { A: null, B: null, alfa: null, beta: null, gamma: null, ass: false, offset: null, offsetT: 0, accA: null,
-            pos: null, decl: null, campioni: [], zoom: 1, cima: null, tessere: {}, fermo: false };
+            pos: null, decl: null, campioni: [], zoom: 1, cima: null, tessere: {}, fermo: false,
+            allin: 0, allinEl: 0 };   // allineamento all'orizzonte (gradi): azimut e elevazione
 
 // ------------------------------------------------------------------ declinazione (griglia WMM 2025)
 let DG = null;
@@ -269,7 +277,7 @@ function media(sec) {
 // azimut corretto: { mag, geo } (uno dei due puo' mancare)
 function corretto(raw) {
   const decl = (IMP.gps === "1" && S.decl != null) ? S.decl : null;
-  const c = raw + (parseFloat(IMP.corr) || 0);
+  const c = raw + (parseFloat(IMP.corr) || 0) + (S.allin || 0);
   if (IMP.rif === "g") return { geo: norm(c), mag: decl != null ? norm(c - decl) : null };
   return { mag: norm(c), geo: decl != null ? norm(c + decl) : null };
 }
@@ -326,6 +334,12 @@ async function avviaCamera() {
 function disegna() {
   requestAnimationFrame(disegna);
   if (S.fermo) return;
+  // orizzonte: lettura quasi istantanea (0,3 s) perche' profilo e nomi seguano il telefono
+  if (typeof orizzonteDisegna === "function") {
+    orizzonteAggiorna();
+    const mv = media(0.3), cv = mv ? corretto(mv.az) : null;
+    orizzonteDisegna(cv && cv.geo != null ? cv.geo : null);
+  }
   const m = media(parseFloat(IMP.stab) || 1.5), raw = m ? m.az : null;
   const avv = [];
   if (raw == null) {
@@ -336,7 +350,8 @@ function disegna() {
     const c = corretto(raw);
     const geo = c.geo != null;
     $("az").textContent = f1(geo ? c.geo : c.mag) + "°";
-    $("tipo").textContent = geo ? "geografico (nord vero)" : "magnetico";
+    $("tipo").textContent = (geo ? "geografico (nord vero)" : "magnetico") +
+      (S.allin || S.allinEl ? " · allineato all'orizzonte (" + f1(S.allin, true) + "°)" : " · solo bussola");
     const p = [];
     if (geo && c.mag != null) p.push("magn. " + f1(c.mag) + "°");
     if (!geo && c.geo != null) p.push("geogr. " + f1(c.geo) + "°");
@@ -360,9 +375,16 @@ function disegna() {
     $("calib").textContent = "stima iOS ±" + a + "°" + (male ? " · da calibrare: 8 all'aperto, lontano dal ferro" : " · la prova vera e' lo scarto su una cima");
     $("calib").style.color = male ? "#ff5a5a" : "#ccc";
   } else if (S.A != null) { $("calib").textContent = "Bussola: precisione non dichiarata"; $("calib").style.color = "#ccc"; }
+  if (IMP.oriz === "1" && typeof OR !== "undefined" && OR.stato && !OR.el) avv.push(OR.stato);
   $("avv").textContent = avv.join(" · ");
-  // cima scelta
-  if (S.cima && S.pos) {
+  // cima sotto la croce (asta del profilo): azimut esatto dalle coordinate
+  if (typeof OR !== "undefined" && OR.sel && S.pos) {
+    const c0 = OR.sel, vero = azimutVero(S.pos.lat, S.pos.lon, c0.lat, c0.lon);
+    let t = "▸ <b>" + esc(c0.nome) + "</b> " + c0.q + " m · " + f2(c0.d / 1000) + " km · azimut esatto " + f1(vero) + "°";
+    if (raw != null) { const c = corretto(raw); if (c.geo != null) t += " · bussola " + f1(dif(c.geo, vero), true) + "°"; }
+    $("cima").innerHTML = t; $("cima").style.display = "block";
+    if (S.righe) S.righe[2] = $("cima").textContent;
+  } else if (S.cima && S.pos) {
     const vero = azimutVero(S.pos.lat, S.pos.lon, S.cima.lat, S.cima.lon);
     const d = distanza(S.pos.lat, S.pos.lon, S.cima.lat, S.cima.lon);
     let t = "<b>" + esc(S.cima.nome) + "</b> " + (S.cima.quota || "") + " m · " + f2(d / 1000) + " km · vero " + f1(vero) + "°";
@@ -402,6 +424,11 @@ function cattura() {
   const cv = document.createElement("canvas"); cv.width = cw; cv.height = ch;
   const g = cv.getContext("2d");
   g.drawImage(v, sx, sy, sw, sh, 0, 0, cw, ch);
+  const ov = $("ovl");                                   // profilo e nomi delle cime, come si vedono
+  if (ov && ov.width && IMP.oriz === "1") {
+    const dpr = ov.width / innerWidth;
+    try { g.drawImage(ov, v.offsetLeft * dpr, v.offsetTop * dpr, W * dpr, H * dpr, 0, 0, cw, ch); } catch (e) {}
+  }
   return { cv, zoom: $("bZoom").textContent, ora: new Date(), pos: S.pos };
 }
 async function foto(base, righeDate, mostra) {
@@ -528,20 +555,27 @@ function fissaOra(sec) {
           "<b>" + f1(geo ? c.geo : c.mag) + "°</b>";
   if (geo && c.mag != null) h += "<div>magnetico " + f1(c.mag) + "°</div>";
   h += "<div><small>letto senza correzione: " + f1(m.az) + "° (" + metodo() + ")</small></div>";
-  let tara = null;
-  if (S.cima && S.pos && geo) {
+  let tara = null, allinea = null;
+  const sotto = (typeof OR !== "undefined" && OR.sel && S.pos && geo) ? OR.sel : null;
+  if (sotto) {
+    const vero = azimutVero(S.pos.lat, S.pos.lon, sotto.lat, sotto.lon), sc = dif(vero, c.geo);
+    h += "<div>sull'asta di <b>" + esc(sotto.nome) + "</b>: azimut esatto " + f1(vero) + "° (bussola " + f1(-sc, true) + "°)</div>";
+    allinea = { nome: sotto.nome, sc };
+  } else if (S.cima && S.pos && geo) {
     const vero = azimutVero(S.pos.lat, S.pos.lon, S.cima.lat, S.cima.lon);
     const sc = dif(vero, c.geo);
     h += "<div>" + esc(S.cima.nome) + ": vero " + f1(vero) + "° · correzione da aggiungere " + f1(sc, true) + "°</div>";
     tara = (parseFloat(IMP.corr) || 0) + sc;
   }
   h += '<div class="riga"><button id="bRiprendi" class="su">Riprendi</button>' +
-       (tara != null ? '<button id="bTara">Taratura: correzione ' + f1(tara, true) + '°</button>' : "") + "</div>";
+       (tara != null ? '<button id="bTara">Taratura: correzione ' + f1(tara, true) + '°</button>' : "") +
+       (allinea ? '<button id="bAllinea">Allinea su ' + esc(allinea.nome) + '</button>' : "") + "</div>";
   $("fisso").innerHTML = h; $("fisso").style.display = "block";
   S.righe = [f1(geo ? c.geo : c.mag) + "° " + (geo ? "geografico" : "magnetico") + " (fissato, media " + f1(sec) + " s, ±" + f1(m.sd) + "°)",
              [geo && c.mag != null ? "magn. " + f1(c.mag) + "°" : "", S.decl != null && geo ? "decl. " + f2(S.decl, true) : "",
               parseFloat(IMP.corr) ? "corr. " + f1(parseFloat(IMP.corr), true) : ""].filter(Boolean).join(" · ")];
-  if (S.cima && S.pos && geo) S.righe.push(S.cima.nome + ": vero " + f1(azimutVero(S.pos.lat, S.pos.lon, S.cima.lat, S.cima.lon)) + "° · scarto " + f1(dif(c.geo, azimutVero(S.pos.lat, S.pos.lon, S.cima.lat, S.cima.lon)), true) + "°");
+  if (sotto) S.righe.push(sotto.nome + " " + sotto.q + " m, " + f2(sotto.d / 1000) + " km: azimut esatto " + f1(azimutVero(S.pos.lat, S.pos.lon, sotto.lat, sotto.lon)) + "° · bussola " + f1(-allinea.sc, true) + "°");
+  else if (S.cima && S.pos && geo) S.righe.push(S.cima.nome + ": vero " + f1(azimutVero(S.pos.lat, S.pos.lon, S.cima.lat, S.cima.lon)) + "° · scarto " + f1(dif(c.geo, azimutVero(S.pos.lat, S.pos.lon, S.cima.lat, S.cima.lon)), true) + "°");
   if (S.scatto) {                                          // foto gia' scattata all'inizio della misura
     h = h.replace('<button id="bRiprendi"', '<button id="bFoto2">Vedi foto</button><button id="bRiprendi"');
     $("fisso").innerHTML = h;
@@ -550,6 +584,10 @@ function fissaOra(sec) {
     $("bFoto2").onclick = () => { $("anteprima").style.display = "flex"; };
   } else $("fisso").innerHTML = h;
   $("bRiprendi").onclick = () => { S.fermo = false; $("fisso").style.display = "none"; };
+  if (allinea) $("bAllinea").onclick = () => {        // da qui in poi profilo e azimut corretti su quella cima
+    S.allin = Math.round(((S.allin || 0) + allinea.sc) * 100) / 100;
+    S.fermo = false; $("fisso").style.display = "none";
+  };
   if (tara != null) $("bTara").onclick = () => {
     if (!confirm("Correzione bussola " + f1(tara, true) + "°: la uso e la salvo?")) return;
     IMP.corr = Math.round(dif(tara, 0) * 10) / 10; salvaImp();
@@ -557,12 +595,16 @@ function fissaOra(sec) {
   };
 }
 $("bImp").onclick = () => {
-  $("iCorr").value = f1(parseFloat(IMP.corr) || 0, true);   // sempre col segno: +5,0 / -3,0 $("iGps").value = IMP.gps; $("iRif").value = IMP.rif;
+  $("iCorr").value = f1(parseFloat(IMP.corr) || 0, true);   // sempre col segno: +5,0 / -3,0
+  $("iGps").value = IMP.gps; $("iRif").value = IMP.rif;
   $("iMet").value = IMP.met; $("iMed").value = String(IMP.med).replace(".", ",");
   $("iStab").value = String(IMP.stab).replace(".", ",");
   $("iAtt").value = String(IMP.att).replace(".", ",");
   $("iInq").value = IMP.inq || "p";
+  $("iOriz").value = IMP.oriz; $("iFov").value = String(IMP.fov).replace(".", ",");
   const d = [];
+  if (typeof OR !== "undefined") d.push("orizzonte: " + (OR.stato || "—") + (OR.calcT ? " · calcolo " + OR.calcT + " ms" : "") +
+    " · allineamento az " + f2(S.allin || 0, true) + "° el " + f2(S.allinEl || 0, true) + "° · campo visivo " + IMP.fov + "°");
   d.push("video della fotocamera: " + ($("vid").videoWidth ? $("vid").videoWidth + " x " + $("vid").videoHeight : "—"));
   d.push("A (bussola del telefono): " + (S.A != null ? f1(S.A) + "°" + (S.accA != null ? " ±" + Math.round(S.accA) : "") : "—"));
   d.push("B (asse fotocamera): " + (S.B != null ? f1(S.B) + "°" : "—") + (S.offset != null ? " · allineato " + Math.round((Date.now() - S.offsetT) / 1000) + " s fa" : ""));
@@ -580,6 +622,8 @@ $("bSalva").onclick = () => {
   const at = parseFloat(String($("iAtt").value).replace(",", ".")); IMP.att = isNaN(at) || at < 0 ? 3 : Math.min(at, 15);
   const g = $("iGps").value; if (g !== IMP.gps) { IMP.gps = g; if (g === "1") avviaGps(); else { S.pos = null; S.decl = null; } }
   IMP.inq = $("iInq").value; inquadra();
+  IMP.oriz = $("iOriz").value;
+  const fv = parseFloat(String($("iFov").value).replace(",", ".")); IMP.fov = isNaN(fv) ? 68 : Math.max(20, Math.min(120, fv));
   salvaImp(); $("pImp").style.display = "none";
 };
 $("bSegno").onclick = () => {
@@ -588,6 +632,7 @@ $("bSegno").onclick = () => {
   $("iCorr").value = (t.startsWith("-") || t.startsWith("−") ? "+" : "-") + n;
 };
 $("bChiudiImp").onclick = () => { $("pImp").style.display = "none"; };
+$("bAzzera").onclick = () => { S.allin = 0; S.allinEl = 0; $("bAzzera").textContent = "Allineamento azzerato"; };
 function mostraLista() {
   const el = cerca($("iCerca").value);
   $("cimaStato").textContent = !S.pos ? "Serve la posizione GPS per l'elenco delle cime." :
@@ -601,5 +646,6 @@ $("iCerca").oninput = mostraLista;
 $("bNoCima").onclick = () => { S.cima = null; $("pCima").style.display = "none"; };
 $("bChiudiCima").onclick = () => { $("pCima").style.display = "none"; };
 </script>
+<script src="orizzonte.js"></script>
 </body>
 </html>
