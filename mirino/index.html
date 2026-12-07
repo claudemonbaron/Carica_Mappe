@@ -473,6 +473,24 @@ document.addEventListener("touchmove", e => {
 }, { passive: false });
 document.addEventListener("touchend", e => { if (e.touches.length < 2) pz = null; });
 ["gesturestart", "gesturechange"].forEach(ev => document.addEventListener(ev, e => e.preventDefault()));
+// 7/12: tocco con un dito sull'immagine = Fissa (non sui pulsanti, sul riquadro in alto, sulla riga della cima o
+// sui pannelli; non durante il pizzico; un secondo tocco durante l'attesa annulla, come il pulsante)
+let tocco = null;
+const aperto = id => $(id) && getComputedStyle($(id)).display !== "none";
+document.addEventListener("touchstart", e => {
+  tocco = e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now(), el: e.target } : null;
+}, { passive: true });
+document.addEventListener("touchmove", e => {
+  if (tocco && e.touches.length === 1 && Math.hypot(e.touches[0].clientX - tocco.x, e.touches[0].clientY - tocco.y) > 15) tocco = null;
+  if (e.touches.length > 1) tocco = null;
+}, { passive: true });
+document.addEventListener("touchend", e => {
+  const t = tocco; tocco = null;
+  if (!t || e.touches.length || Date.now() - t.t > 600) return;
+  if (t.el.closest && t.el.closest("#su,#giu,#cima,#fisso,#anteprima,.pann,button,input,select,a")) return;
+  if (["avvio", "pImp", "pCima", "anteprima", "fisso"].some(aperto)) return;
+  $("bFissa").onclick();
+});
 $("bFissa").onclick = () => conto(parseFloat(IMP.att) || 0, "misuro", () => {
   const sec = parseFloat(IMP.med) || 2;
   $("avv").textContent = "misuro per " + f1(sec) + " s: tieni fermo";
