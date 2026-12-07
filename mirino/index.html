@@ -58,6 +58,21 @@
   #fisso { position:fixed; left:12px; right:12px; top:40%; background:rgba(0,0,0,.85); border:2px solid var(--g);
     border-radius:12px; padding:12px; text-align:center; display:none; font-variant-numeric:tabular-nums; }
   #fisso b { font-size:40px; }
+  #pos { font-size:12px; opacity:.8; font-variant-numeric:tabular-nums; }
+  /* 7/12 ORIZZONTALE: niente menu (si usa il tocco sull'immagine = Fissa; Cima e Impostazioni in verticale),
+     valori piccoli in trasparenza in alto a sinistra, l'immagine resta libera */
+  @media (orientation: landscape) {
+    #giu { display:none; }
+    #su { right:auto; background:none; text-align:left; padding:calc(env(safe-area-inset-top) + 4px) 8px 4px
+      calc(env(safe-area-inset-left) + 10px); text-shadow:0 0 4px #000, 0 0 2px #000; pointer-events:none; max-width:60%; }
+    #az { font-size:30px; letter-spacing:0; }
+    #tipo, #calib { display:none; }
+    #info, #pos, #avv { font-size:12px; }
+    #cima { left:auto; right:calc(env(safe-area-inset-right) + 8px); bottom:8px; max-width:45%; font-size:12px;
+      background:rgba(0,0,0,.35); padding:4px 8px; }
+    #fisso { top:auto; bottom:8px; left:25%; right:25%; padding:8px; }
+    #fisso b { font-size:28px; }
+  }
   #fisso .riga { display:flex; gap:8px; margin-top:10px; }
   code { font-size:12px; }
   #conto { position:fixed; left:50%; top:30%; transform:translate(-50%,-50%); font-size:90px; font-weight:800;
@@ -77,6 +92,7 @@
   <div id="tipo">in attesa della bussola</div>
   <div id="info"></div>
   <div id="calib"></div>
+  <div id="pos"></div>
   <div id="avv"></div>
 </div>
 
@@ -203,7 +219,11 @@ function suOrientamento(e, assoluto) {
   S.alfa = e.alpha; S.beta = e.beta; S.gamma = e.gamma;
   const cam = dirCamera(e.alpha, e.beta, e.gamma);
   S.el = cam.el;
-  S.lato = Math.asin(Math.max(-1, Math.min(1, -Math.cos(e.beta * RAD) * Math.sin(e.gamma * RAD)))) * DEG;   // asse x del telefono
+  const angSchermo = (screen.orientation && typeof screen.orientation.angle === "number") ? screen.orientation.angle :
+                     (typeof window.orientation === "number" ? window.orientation : 0);
+  S.oriz = Math.abs(angSchermo) % 180 === 90;
+  S.lato = S.oriz ? Math.asin(Math.max(-1, Math.min(1, Math.sin(e.beta * RAD)))) * DEG * (angSchermo === 90 ? 1 : -1)   // asse y in orizzontale
+                  : Math.asin(Math.max(-1, Math.min(1, -Math.cos(e.beta * RAD) * Math.sin(e.gamma * RAD)))) * DEG;   // asse x del telefono
   if (typeof e.webkitCompassHeading === "number" && !isNaN(e.webkitCompassHeading)) {   // iOS
     S.A = e.webkitCompassHeading; S.accA = e.webkitCompassAccuracy;
     // allineamento: col telefono quasi in piano la bussola iOS da' la direzione del lato alto -> scarto tra
@@ -324,11 +344,13 @@ function disegna() {
     if (parseFloat(IMP.corr)) p.push("corr. " + f1(parseFloat(IMP.corr), true));
     p.push("±" + f1(m.sd));
     $("info").textContent = p.join(" · ");
+    $("pos").textContent = S.pos ? S.pos.lat.toFixed(5) + ", " + S.pos.lon.toFixed(5) + " (±" + Math.round(S.pos.acc) + " m)" : "";
     S.righe = [$("az").textContent + " " + $("tipo").textContent, p.join(" · ")];
     if (m.sd > 2.5) avv.push("lettura instabile: tieni fermo il telefono");
   }
   if (S.el != null && Math.abs(S.el) > 45) avv.push("telefono troppo inclinato: tienilo in verticale");
   if (S.lato != null && Math.abs(S.lato) > 25) avv.push("telefono storto di lato");
+  if (S.oriz && metodo() === "A") avv.push("in orizzontale la bussola A non vale: metodo B (Impostazioni, in verticale)");
   if (metodo() === "B" && S.A != null && Date.now() - S.offsetT > 120000) avv.push("da riallineare: un attimo in piano");
   if (IMP.gps === "1" && !S.pos) avv.push("in attesa del GPS" + (S.errGps ? " (" + S.errGps + ")" : ""));
   // precisione dichiarata da iOS (webkitCompassAccuracy): l'unico segnale della calibrazione
