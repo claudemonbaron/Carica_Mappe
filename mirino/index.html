@@ -21,6 +21,8 @@
   html,body { margin:0; height:100%; background:#000; color:var(--t); overflow:hidden; touch-action:none;
     font:16px/1.3 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif; }
   #vid { position:fixed; inset:0; width:100%; height:100%; object-fit:cover; transform-origin:50% 50%; }
+  /* inquadratura quadrata (impostazione): riquadro di lato pari al lato corto dello schermo, al centro */
+  body.quadro #vid { inset:auto; left:calc(50% - 50vmin); top:calc(50% - 50vmin); width:100vmin; height:100vmin; }
   #croce { position:fixed; left:50%; top:50%; width:0; height:0; pointer-events:none; }
   /* croce fine (1 px) col centro libero, per non coprire la cima; puntino di 2 px al centro */
   #croce b { position:absolute; background:var(--r); box-shadow:0 0 1px #000; }
@@ -121,6 +123,8 @@
   <input id="iAtt" type="text" inputmode="decimal">
   <label>Media delle letture per «Fissa» (secondi, misurate dopo l'attesa)</label>
   <input id="iMed" type="text" inputmode="decimal">
+  <label>Inquadratura</label>
+  <select id="iInq"><option value="p">tutto schermo</option><option value="q">quadrata 1:1</option></select>
   <div class="riga"><button id="bSalva" class="su">Salva</button><button id="bChiudiImp">Chiudi</button></div>
   <p id="diag"></p>
   <p>Prova TopoRescue, 6 dicembre 2026. Declinazione: World Magnetic Model 2025. Cime: elenco di Estrarre Mappe.</p>
@@ -144,7 +148,7 @@ const f1 = (x, s) => (s && x > 0 ? "+" : "") + x.toFixed(1).replace(".", ",");
 const f2 = (x, s) => (s && x > 0 ? "+" : "") + x.toFixed(2).replace(".", ",");
 
 // ------------------------------------------------------------------ impostazioni (localStorage, con try)
-const IMP = { corr: 0, gps: "1", rif: "m", met: "auto", med: 2, stab: 1.5, att: 3 };
+const IMP = { corr: 0, gps: "1", rif: "m", met: "auto", med: 2, stab: 1.5, att: 3, inq: "p" };
 function leggiImp() { try { Object.assign(IMP, JSON.parse(localStorage.getItem("mirino_imp") || "{}")); } catch (e) {} }
 function salvaImp() { try { localStorage.setItem("mirino_imp", JSON.stringify(IMP)); } catch (e) {} }
 leggiImp(); IMP.corr = Math.round(dif(parseFloat(IMP.corr) || 0, 0) * 10) / 10;   // 355 salvato prima -> -5
@@ -288,10 +292,12 @@ function cerca(testo) {
 }
 
 // ------------------------------------------------------------------ fotocamera
+function inquadra() { document.body.classList.toggle("quadro", IMP.inq === "q"); }
 async function avviaCamera() {
+  inquadra();
   try {
     const st = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" },
-      width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
+      width: { ideal: 1920 }, height: { ideal: 1440 }, aspectRatio: { ideal: 4 / 3 } }, audio: false });  // 4:3 = sensore intero
     $("vid").srcObject = st;
   } catch (e) { $("avvioMsg").textContent = "Fotocamera non disponibile: " + e.message; throw e; }
 }
@@ -365,7 +371,7 @@ function conto(sec, testo, poi) {
 function cattura() {
   const v = $("vid");
   if (!v.videoWidth) return null;
-  const W = innerWidth, H = innerHeight, vw = v.videoWidth, vh = v.videoHeight;
+  const W = v.clientWidth, H = v.clientHeight, vw = v.videoWidth, vh = v.videoHeight;
   const tr = v.srcObject && v.srcObject.getVideoTracks()[0];
   const cssZ = parseFloat((v.style.transform.match(/scale\(([\d.]+)\)/) || [0, 1])[1]) || 1;
   const sc = Math.max(W / vw, H / vh) * cssZ;              // pixel dello schermo per pixel del video
@@ -515,7 +521,9 @@ $("bImp").onclick = () => {
   $("iMet").value = IMP.met; $("iMed").value = String(IMP.med).replace(".", ",");
   $("iStab").value = String(IMP.stab).replace(".", ",");
   $("iAtt").value = String(IMP.att).replace(".", ",");
+  $("iInq").value = IMP.inq || "p";
   const d = [];
+  d.push("video della fotocamera: " + ($("vid").videoWidth ? $("vid").videoWidth + " x " + $("vid").videoHeight : "—"));
   d.push("A (bussola del telefono): " + (S.A != null ? f1(S.A) + "°" + (S.accA != null ? " ±" + Math.round(S.accA) : "") : "—"));
   d.push("B (asse fotocamera): " + (S.B != null ? f1(S.B) + "°" : "—") + (S.offset != null ? " · allineato " + Math.round((Date.now() - S.offsetT) / 1000) + " s fa" : ""));
   d.push("in uso: " + (metodo() || "—") + " · lato " + (S.lato != null ? f1(S.lato) : "—") + "° · angoli α " + (S.alfa != null ? S.alfa.toFixed(0) : "—") + " β " + (S.beta != null ? S.beta.toFixed(0) : "—") + " γ " + (S.gamma != null ? S.gamma.toFixed(0) : "—") + " · elevazione " + (S.el != null ? f1(S.el) : "—") + "°");
@@ -531,6 +539,7 @@ $("bSalva").onclick = () => {
   const sb = parseFloat(String($("iStab").value).replace(",", ".")); IMP.stab = isNaN(sb) || sb <= 0 ? 1.5 : Math.min(sb, 5);
   const at = parseFloat(String($("iAtt").value).replace(",", ".")); IMP.att = isNaN(at) || at < 0 ? 3 : Math.min(at, 15);
   const g = $("iGps").value; if (g !== IMP.gps) { IMP.gps = g; if (g === "1") avviaGps(); else { S.pos = null; S.decl = null; } }
+  IMP.inq = $("iInq").value; inquadra();
   salvaImp(); $("pImp").style.display = "none";
 };
 $("bSegno").onclick = () => {
