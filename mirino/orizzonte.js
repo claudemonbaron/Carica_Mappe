@@ -169,6 +169,7 @@ function orizzonteDisegna(azGeo) {
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
   g.clearRect(0, 0, W, H);
   OR.sel = null;
+  OR.ultimo = null;
   if (IMP.oriz !== "1" || !OR.el || azGeo == null) return;
   const cam = camera(azGeo), F = focale();
   if (!cam || !F) return;
@@ -178,7 +179,7 @@ function orizzonteDisegna(azGeo) {
   // profilo
   const semi = Math.min(85, Math.atan(Math.hypot(W, H) / 2 / F) * DEG + 2);
   const nR = OR.el.length, r0 = Math.round(dif(azGeo, 0) / OR_PASSO);
-  g.lineWidth = 1.6; g.strokeStyle = "rgba(255,255,255,.95)"; g.shadowColor = "#000"; g.shadowBlur = 2;
+  g.lineWidth = 2.2; g.strokeStyle = "#ff1a1a"; g.shadowColor = "#000"; g.shadowBlur = 3;   // 8/12: rosso vivo
   g.beginPath(); let su = false;
   for (let k = -Math.ceil(semi / OR_PASSO); k <= Math.ceil(semi / OR_PASSO); k++) {
     const i = ((r0 + k) % nR + nR) % nR;
@@ -205,8 +206,10 @@ function orizzonteDisegna(azGeo) {
     if (dx < 10 && (!vicina || dx < vicina.dx)) vicina = { c, dx, p };
     c._p = p;
   }
+  const et = [];
   for (const c of OR.cime) {
     const p = c._p; if (!p) continue; c._p = null;
+    et.push({ nome: c.nome, q: c.q, x: p[0], y: p[1] });
     const sel = vicina && vicina.c === c;
     g.font = (sel ? "bold 13px" : "12px") + " -apple-system, Helvetica, Arial, sans-serif";
     const t = c.nome + " " + c.q + (sel ? " · " + (c.d / 1000).toFixed(1).replace(".", ",") + " km" : "");
@@ -221,6 +224,7 @@ function orizzonteDisegna(azGeo) {
     g.strokeText(t, 0, 0, 0.45 * H); g.fillText(t, 0, 0, 0.45 * H); g.restore();
   }
   g.restore();
+  OR.ultimo = { F, cx, cy, et };
   if (vicina) OR.sel = vicina.c;
 }
 
@@ -231,7 +235,7 @@ document.addEventListener("touchstart", e => {
   trasc = null;
   if (IMP.oriz !== "1" || !OR.el || e.touches.length !== 1) return;
   const el = e.target;
-  if (el.closest && el.closest("#su,#giu,#cima,#fisso,#anteprima,.pann,button,input,select,a")) return;
+  if (el.closest && el.closest("#su,#giu,#cima,#fisso,#anteprima,#taraZ,.pann,button,input,select,a")) return;
   trasc = { x: e.touches[0].clientX, y: e.touches[0].clientY, a0: S.allin || 0, e0: S.allinEl || 0, mosso: false };
 }, { passive: true });
 document.addEventListener("touchmove", e => {

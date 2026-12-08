@@ -59,6 +59,11 @@
   #fisso { position:fixed; left:12px; right:12px; top:40%; background:rgba(0,0,0,.85); border:2px solid var(--g);
     border-radius:12px; padding:12px; text-align:center; display:none; font-variant-numeric:tabular-nums; }
   #fisso b { font-size:40px; }
+  #taraZ { position:fixed; inset:0; background:#000; display:none; }
+  #taraZ canvas { position:absolute; left:0; top:0; width:100%; height:100%; }
+  #taraMsg { position:absolute; left:8px; right:8px; top:calc(env(safe-area-inset-top) + 6px); background:rgba(0,0,0,.7);
+    border-radius:10px; padding:8px 10px; font-size:15px; text-align:center; }
+  #taraZ .riga { position:absolute; right:10px; bottom:calc(env(safe-area-inset-bottom) + 10px); }
   #pos { font-size:12px; opacity:.8; font-variant-numeric:tabular-nums; }
   /* 7/12 ORIZZONTALE: niente menu (si usa il tocco sull'immagine = Fissa; Cima e Impostazioni in verticale),
      valori piccoli in trasparenza in alto a sinistra, l'immagine resta libera */
@@ -109,6 +114,8 @@
 </div>
 
 <div id="fisso"></div>
+<div id="taraZ"><canvas id="taraCv"></canvas><div id="taraMsg"></div>
+  <div class="riga"><button id="bTaraNo">Annulla</button></div></div>
 <div id="conto"></div>
 <div id="anteprima"><p style="margin:0 0 6px;font-size:14px;opacity:.85">Foto fatta. «Salva / condividi» › Salva immagine,
   oppure tieni il dito sull'immagine › Aggiungi a Foto.</p><img id="imgFoto" alt="foto">
@@ -424,12 +431,17 @@ function cattura() {
   const cv = document.createElement("canvas"); cv.width = cw; cv.height = ch;
   const g = cv.getContext("2d");
   g.drawImage(v, sx, sy, sw, sh, 0, 0, cw, ch);
+  // copia senza disegni + posizioni dei nomi: servono per tarare lo zoom toccando la cima vera sulla foto ferma
+  const grezza = document.createElement("canvas"); grezza.width = cw; grezza.height = ch;
+  grezza.getContext("2d").drawImage(cv, 0, 0);
+  const geo = { x0: v.offsetLeft, y0: v.offsetTop, W, H, sw: innerWidth, sh: innerHeight,
+                or: (typeof OR !== "undefined" && OR.ultimo) ? JSON.parse(JSON.stringify(OR.ultimo)) : null };
   const ov = $("ovl");                                   // profilo e nomi delle cime, come si vedono
   if (ov && ov.width && IMP.oriz === "1") {
     const dpr = ov.width / innerWidth;
     try { g.drawImage(ov, v.offsetLeft * dpr, v.offsetTop * dpr, W * dpr, H * dpr, 0, 0, cw, ch); } catch (e) {}
   }
-  return { cv, zoom: $("bZoom").textContent, ora: new Date(), pos: S.pos };
+  return { cv, grezza, geo, zoom: $("bZoom").textContent, ora: new Date(), pos: S.pos };
 }
 async function foto(base, righeDate, mostra) {
   base = base || cattura();
@@ -536,8 +548,8 @@ document.addEventListener("touchmove", e => {
 document.addEventListener("touchend", e => {
   const t = tocco; tocco = null;
   if (!t || e.touches.length || Date.now() - t.t > 600) return;
-  if (t.el.closest && t.el.closest("#su,#giu,#cima,#fisso,#anteprima,.pann,button,input,select,a")) return;
-  if (["avvio", "pImp", "pCima", "anteprima", "fisso"].some(aperto)) return;
+  if (t.el.closest && t.el.closest("#su,#giu,#cima,#fisso,#anteprima,#taraZ,.pann,button,input,select,a")) return;
+  if (["avvio", "pImp", "pCima", "anteprima", "fisso", "taraZ"].some(aperto)) return;
   $("bFissa").onclick();
 });
 $("bFissa").onclick = () => conto(parseFloat(IMP.att) || 0, "misuro", () => {
@@ -582,6 +594,11 @@ function fissaOra(sec) {
     const base = S.scatto; S.scatto = null;
     foto(base, S.righe.slice(), false);
     $("bFoto2").onclick = () => { $("anteprima").style.display = "flex"; };
+    if (base.geo && base.geo.or && base.geo.or.et.length) {             // taratura dello zoom sulla foto ferma
+      const bz = document.createElement("button"); bz.textContent = "Tara lo zoom";
+      $("fisso").querySelector(".riga").appendChild(bz);
+      bz.onclick = () => taraZoom(base);
+    }
   } else $("fisso").innerHTML = h;
   $("bRiprendi").onclick = () => { S.fermo = false; $("fisso").style.display = "none"; };
   if (allinea) $("bAllinea").onclick = () => {        // da qui in poi profilo e azimut corretti su quella cima
@@ -594,6 +611,56 @@ function fissaOra(sec) {
     S.fermo = false; $("fisso").style.display = "none";
   };
 }
+// ------------------------------------------------------------------ taratura dello zoom (campo visivo) sulla foto ferma
+// 8/12: si tocca il NOME di una cima lontana dal centro, poi dove la cima e' DAVVERO nella foto. Il rapporto tra le
+// distanze dal centro (vera / disegnata) corregge il campo visivo: tan(fov/2) nuovo = tan(fov/2) / k.
+function taraZoom(base) {
+  const T = base.geo, O = T.or, cv = $("taraCv"), dpr = window.devicePixelRatio || 1;
+  $("taraZ").style.display = "block";
+  cv.width = Math.round(innerWidth * dpr); cv.height = Math.round(innerHeight * dpr);
+  const g = cv.getContext("2d");
+  let scelta = null;
+  const disegnaT = () => {
+    g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, innerWidth, innerHeight);
+    g.drawImage(base.grezza, T.x0, T.y0, T.W, T.H);
+    g.strokeStyle = "#ff2a2a"; g.lineWidth = 1;
+    g.beginPath(); g.moveTo(O.cx - 20, O.cy); g.lineTo(O.cx + 20, O.cy); g.moveTo(O.cx, O.cy - 20); g.lineTo(O.cx, O.cy + 20); g.stroke();
+    g.font = "13px -apple-system, Helvetica, Arial, sans-serif";
+    for (const e of O.et) {
+      const s = scelta === e;
+      g.fillStyle = s ? "#ffd24a" : "#ff2a2a"; g.beginPath(); g.arc(e.x, e.y, s ? 5 : 3.5, 0, 7); g.fill();
+      g.save(); g.translate(e.x + 4, e.y - 8); g.rotate(-Math.PI / 2);
+      g.lineWidth = 3; g.strokeStyle = "rgba(0,0,0,.8)"; g.strokeText(e.nome, 0, 0); g.fillStyle = s ? "#ffd24a" : "#fff"; g.fillText(e.nome, 0, 0);
+      g.restore();
+    }
+  };
+  $("taraMsg").textContent = "1) Tocca il PUNTINO di una cima lontana dal centro (es. Monte Rest)";
+  disegnaT();
+  cv.onclick = ev => {
+    const x = ev.clientX, y = ev.clientY;
+    if (!scelta) {
+      let m = null, md = 45;
+      for (const e of O.et) { const d = Math.hypot(e.x - x, e.y - y); if (d < md) { md = d; m = e; } }
+      if (!m) return;
+      if (Math.hypot(m.x - O.cx, m.y - O.cy) < 0.15 * Math.min(innerWidth, innerHeight)) {
+        $("taraMsg").textContent = "Troppo vicina al centro: scegli una cima piu' lontana dalla croce"; return;
+      }
+      scelta = m; disegnaT();
+      $("taraMsg").textContent = "2) Ora tocca dove " + m.nome + " e' DAVVERO nella foto (la punta)";
+      return;
+    }
+    const px = scelta.x - O.cx, py = scelta.y - O.cy, rx = x - O.cx, ry = y - O.cy;
+    const k = (rx * px + ry * py) / (px * px + py * py);
+    if (!(k > 0.4 && k < 2.5)) { $("taraMsg").textContent = "Tocco troppo lontano, riprova (punta della cima)"; return; }
+    const vecchio = parseFloat(IMP.fov) || 68;
+    const nuovo = 2 * Math.atan(Math.tan(vecchio / 2 * RAD) / k) * DEG;
+    if (confirm("Campo visivo a 1×: " + f1(vecchio) + "° → " + f1(nuovo) + "° (fattore " + k.toFixed(3) + "). Lo uso e lo salvo?")) {
+      IMP.fov = Math.round(nuovo * 10) / 10; salvaImp();
+    }
+    $("taraZ").style.display = "none"; cv.onclick = null;
+  };
+}
+$("bTaraNo").onclick = () => { $("taraZ").style.display = "none"; $("taraCv").onclick = null; };
 $("bImp").onclick = () => {
   $("iCorr").value = f1(parseFloat(IMP.corr) || 0, true);   // sempre col segno: +5,0 / -3,0
   $("iGps").value = IMP.gps; $("iRif").value = IMP.rif;
