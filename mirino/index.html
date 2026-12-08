@@ -450,7 +450,7 @@ async function foto(base, righeDate, mostra) {
   const cv = document.createElement("canvas"); cv.width = cw; cv.height = ch;
   const g = cv.getContext("2d");
   g.drawImage(base.cv, 0, 0);
-  const u = cw / 400;                                      // unita' di disegno
+  const u = Math.min(cw, ch) / 400;                       // unita' di disegno (8/12: dal lato corto)
   g.strokeStyle = "#ff2a2a"; g.lineWidth = Math.max(1, 0.7 * u);
   const X = cw / 2, Y = ch / 2;
   g.beginPath(); g.moveTo(X - 60 * u, Y); g.lineTo(X - 12 * u, Y); g.moveTo(X + 12 * u, Y); g.lineTo(X + 60 * u, Y);
@@ -462,17 +462,20 @@ async function foto(base, righeDate, mostra) {
     (pos ? " · " + pos.lat.toFixed(6) + ", " + pos.lon.toFixed(6) + " (±" + Math.round(pos.acc) + " m)" : "") +
     " · zoom " + base.zoom);
   g.textBaseline = "top";
-  const fs = [22, 13, 13, 12];
-  let y = 8 * u, hh = 8 * u;
+  // 8/12: scritte IN BASSO (sul terreno), cosi' non coprono le montagne
+  const fs = cw > ch ? [17, 11, 11, 10] : [22, 13, 13, 12];
+  let hh = 8 * u;
   righe.forEach((t, i) => { hh += (fs[Math.min(i, 3)] + 5) * u; });
-  g.fillStyle = "rgba(0,0,0,.6)"; g.fillRect(0, 0, cw, hh + 6 * u);
+  const yb = ch - hh - 6 * u;
+  let y = yb + 6 * u;
+  g.fillStyle = "rgba(0,0,0,.6)"; g.fillRect(0, yb, cw, hh + 6 * u);
   righe.forEach((t, i) => {
     const f = fs[Math.min(i, 3)];
     g.font = (i === 0 ? "bold " : "") + f * u + "px -apple-system, Helvetica, Arial, sans-serif";
     g.fillStyle = "#fff"; g.fillText(t, 10 * u, y, cw - 20 * u); y += (f + 5) * u;
   });
   g.font = 11 * u + "px -apple-system, Helvetica, Arial, sans-serif"; g.fillStyle = "rgba(255,255,255,.8)";
-  g.fillText("TopoRescue · Mirino", 10 * u, ch - 18 * u);
+  g.textAlign = "right"; g.fillText("TopoRescue · Mirino", cw - 10 * u, 8 * u); g.textAlign = "left";
   const nome = "mirino_" + ora.toISOString().slice(0, 19).replace(/[-:]/g, "").replace("T", "_") + ".jpg";
   const blob = await new Promise(res => cv.toBlob(res, "image/jpeg", 0.92));
   S.foto = { blob, nome };

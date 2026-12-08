@@ -193,7 +193,7 @@ function orizzonteDisegna(azGeo) {
   // 8/12: i nomi partono SOTTO il riquadro dei gradi (prima finivano dietro); scritta verticale dal basso in alto
   const suB = $("su") ? $("su").getBoundingClientRect().bottom : 0;
   const yTesto = Math.max(y0 + 6, suB + 6);
-  const prese = [], passo = 15;
+  const prese = [], passo = 20;                 // 8/12: meno nomi ammassati
   let vicina = null;
   for (const c of OR.cime) {
     if (Math.abs(dif(c.az, azGeo)) > semi) continue;
@@ -201,7 +201,7 @@ function orizzonteDisegna(azGeo) {
     if (!p || p[0] < x0 || p[0] > x1) continue;
     if (prese.some(x => Math.abs(x - p[0]) < passo)) continue;
     prese.push(p[0]);
-    if (prese.length > 45) break;
+    if (prese.length > 35) break;
     const dx = Math.abs(p[0] - cx);
     if (dx < 10 && (!vicina || dx < vicina.dx)) vicina = { c, dx, p };
     c._p = p;
