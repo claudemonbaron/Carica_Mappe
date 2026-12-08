@@ -364,6 +364,7 @@ function disegna() {
     if (!geo && c.geo != null) p.push("geogr. " + f1(c.geo) + "°");
     if (S.decl != null) p.push("decl. " + f2(S.decl, true));
     if (parseFloat(IMP.corr)) p.push("corr. " + f1(parseFloat(IMP.corr), true));
+    if (S.allin) p.push("allin. " + f1(S.allin, true));
     p.push("±" + f1(m.sd));
     $("info").textContent = p.join(" · ");
     $("pos").textContent = S.pos ? S.pos.lat.toFixed(5) + ", " + S.pos.lon.toFixed(5) + " (±" + Math.round(S.pos.acc) + " m)" : "";
@@ -588,7 +589,9 @@ function fissaOra(sec) {
   $("fisso").innerHTML = h; $("fisso").style.display = "block";
   S.righe = [f1(geo ? c.geo : c.mag) + "° " + (geo ? "geografico" : "magnetico") + " (fissato, media " + f1(sec) + " s, ±" + f1(m.sd) + "°)",
              [geo && c.mag != null ? "magn. " + f1(c.mag) + "°" : "", S.decl != null && geo ? "decl. " + f2(S.decl, true) : "",
-              parseFloat(IMP.corr) ? "corr. " + f1(parseFloat(IMP.corr), true) : ""].filter(Boolean).join(" · ")];
+              parseFloat(IMP.corr) ? "corr. " + f1(parseFloat(IMP.corr), true) : "",
+              S.allin ? "allin. " + f1(S.allin, true) : "",                 // 8/12: spostamento a mano del profilo
+              "fov " + f1(parseFloat(IMP.fov) || 68)].filter(Boolean).join(" · ")];
   if (sotto) S.righe.push(sotto.nome + " " + sotto.q + " m, " + f2(sotto.d / 1000) + " km: azimut esatto " + f1(azimutVero(S.pos.lat, S.pos.lon, sotto.lat, sotto.lon)) + "° · bussola " + f1(-allinea.sc, true) + "°");
   else if (S.cima && S.pos && geo) S.righe.push(S.cima.nome + ": vero " + f1(azimutVero(S.pos.lat, S.pos.lon, S.cima.lat, S.cima.lon)) + "° · scarto " + f1(dif(c.geo, azimutVero(S.pos.lat, S.pos.lon, S.cima.lat, S.cima.lon)), true) + "°");
   if (S.scatto) {                                          // foto gia' scattata all'inizio della misura
