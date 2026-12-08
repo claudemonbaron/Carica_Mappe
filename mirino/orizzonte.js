@@ -189,7 +189,9 @@ function orizzonteDisegna(azGeo) {
   }
   g.stroke(); g.shadowBlur = 0;
   // cime: nomi ad altezza fissa, asta fino alla cima; le piu' alte hanno la precedenza
-  const yNome = Math.max(y0 + 8, (getComputedStyle($("giu")).display === "none" ? 0.22 : 0.30) * H);
+  // 8/12: i nomi partono SOTTO il riquadro dei gradi (prima finivano dietro); scritta verticale dal basso in alto
+  const suB = $("su") ? $("su").getBoundingClientRect().bottom : 0;
+  const yTesto = Math.max(y0 + 6, suB + 6);
   const prese = [], passo = 15;
   let vicina = null;
   for (const c of OR.cime) {
@@ -206,15 +208,17 @@ function orizzonteDisegna(azGeo) {
   for (const c of OR.cime) {
     const p = c._p; if (!p) continue; c._p = null;
     const sel = vicina && vicina.c === c;
-    const yTop = Math.min(yNome, p[1] - 12);
-    g.strokeStyle = sel ? "#ffd24a" : "rgba(255,255,255,.85)"; g.lineWidth = sel ? 1.6 : 1;
-    g.beginPath(); g.moveTo(p[0], p[1] - 2); g.lineTo(p[0], yTop); g.stroke();
-    g.fillStyle = sel ? "#ffd24a" : "#fff"; g.beginPath(); g.arc(p[0], p[1], sel ? 2.5 : 1.8, 0, 7); g.fill();
-    g.save(); g.translate(p[0] + 4, yTop - 3); g.rotate(-Math.PI / 2);
     g.font = (sel ? "bold 13px" : "12px") + " -apple-system, Helvetica, Arial, sans-serif";
-    g.lineWidth = 3; g.strokeStyle = "rgba(0,0,0,.75)";
     const t = c.nome + " " + c.q + (sel ? " · " + (c.d / 1000).toFixed(1).replace(".", ",") + " km" : "");
-    g.strokeText(t, 0, 0); g.fillText(t, 0, 0); g.restore();
+    const lung = Math.min(g.measureText(t).width, 0.45 * H);
+    // fondo della scritta: sotto il riquadro, ma mai sotto la cima
+    const yBase = Math.min(yTesto + lung, p[1] - 10);
+    g.strokeStyle = sel ? "#ffd24a" : "rgba(255,255,255,.85)"; g.lineWidth = sel ? 1.6 : 1;
+    g.beginPath(); g.moveTo(p[0], p[1] - 2); g.lineTo(p[0], yBase + 2); g.stroke();
+    g.fillStyle = sel ? "#ffd24a" : "#fff"; g.beginPath(); g.arc(p[0], p[1], sel ? 2.5 : 1.8, 0, 7); g.fill();
+    g.save(); g.translate(p[0] + 4, yBase); g.rotate(-Math.PI / 2);
+    g.lineWidth = 3; g.strokeStyle = "rgba(0,0,0,.75)";
+    g.strokeText(t, 0, 0, 0.45 * H); g.fillText(t, 0, 0, 0.45 * H); g.restore();
   }
   g.restore();
   if (vicina) OR.sel = vicina.c;
