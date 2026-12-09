@@ -663,13 +663,18 @@ function taraZoom(base) {
       g.restore();
     }
   };
-  $("taraMsg").textContent = "1) Tocca il PUNTINO di una cima lontana dal centro (es. Monte Rest)";
+  $("taraMsg").textContent = "1) Tocca il NOME (o il puntino) di una cima lontana dal centro (es. Monte Rest)";
   disegnaT();
   cv.onclick = ev => {
     const x = ev.clientX, y = ev.clientY;
     if (!scelta) {
+      // 9/12: vale sia il puntino sia il nome (la scritta sale dal puntino verso l'alto)
       let m = null, md = 45;
-      for (const e of O.et) { const d = Math.hypot(e.x - x, e.y - y); if (d < md) { md = d; m = e; } }
+      for (const e of O.et) {
+        let d = Math.hypot(e.x - x, e.y - y);
+        if (y < e.y && e.y - y < 260 && Math.abs(x - (e.x + 8)) < 16) d = Math.min(d, Math.abs(x - (e.x + 8)));
+        if (d < md) { md = d; m = e; }
+      }
       if (!m) return;
       if (Math.hypot(m.x - O.cx, m.y - O.cy) < 0.15 * Math.min(innerWidth, innerHeight)) {
         $("taraMsg").textContent = "Troppo vicina al centro: scegli una cima piu' lontana dalla croce"; return;
