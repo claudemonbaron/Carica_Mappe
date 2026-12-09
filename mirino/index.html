@@ -680,12 +680,36 @@ function taraZoom(base) {
         $("taraMsg").textContent = "Troppo vicina al centro: scegli una cima piu' lontana dalla croce"; return;
       }
       scelta = m; disegnaT();
-      $("taraMsg").textContent = "2) Ora tocca dove " + m.nome + " e' DAVVERO nella foto (la punta)";
+      $("taraMsg").textContent = "2) Appoggia il dito vicino alla punta vera di " + m.nome +
+        ": compare la lente, trascina finche' la croce della lente e' sulla punta, poi stacca";
       return;
     }
+  };
+  // 9/12: LENTE per il secondo tocco: ingrandimento 4x sopra il dito, si aggiusta trascinando, vale dove si stacca
+  const lente = (x, y) => {
+    disegnaT();
+    const R = 70, Z = 4, lx = Math.min(Math.max(x, R + 4), innerWidth - R - 4), ly = y - R - 50 < R + 4 ? y + R + 50 : y - R - 50;
+    const kx = base.grezza.width / T.W, ky = base.grezza.height / T.H;
+    const gx = (x - T.x0) * kx, gy = (y - T.y0) * ky, mw = (R / Z) * kx, mh = (R / Z) * ky;
+    g.save(); g.beginPath(); g.arc(lx, ly, R, 0, 7); g.clip();
+    g.fillStyle = "#000"; g.fillRect(lx - R, ly - R, 2 * R, 2 * R);
+    g.drawImage(base.grezza, gx - mw, gy - mh, 2 * mw, 2 * mh, lx - R, ly - R, 2 * R, 2 * R);
+    g.restore();
+    g.strokeStyle = "#fff"; g.lineWidth = 2; g.beginPath(); g.arc(lx, ly, R, 0, 7); g.stroke();
+    g.strokeStyle = "#ff2a2a"; g.lineWidth = 1;
+    g.beginPath(); g.moveTo(lx - R, ly); g.lineTo(lx - 6, ly); g.moveTo(lx + 6, ly); g.lineTo(lx + R, ly);
+    g.moveTo(lx, ly - R); g.lineTo(lx, ly - 6); g.moveTo(lx, ly + 6); g.lineTo(lx, ly + R); g.stroke();
+  };
+  let ult = null;
+  cv.ontouchstart = ev => { if (!scelta) return; ev.preventDefault(); const t = ev.touches[0]; ult = [t.clientX, t.clientY]; lente(ult[0], ult[1]); };
+  cv.ontouchmove = ev => { if (!scelta || !ult) return; ev.preventDefault(); const t = ev.touches[0]; ult = [t.clientX, t.clientY]; lente(ult[0], ult[1]); };
+  cv.ontouchend = ev => {
+    if (!scelta || !ult) return;
+    ev.preventDefault();
+    const [x, y] = ult; ult = null;
     const px = scelta.x - O.cx, py = scelta.y - O.cy, rx = x - O.cx, ry = y - O.cy;
     const k = (rx * px + ry * py) / (px * px + py * py);
-    if (!(k > 0.4 && k < 2.5)) { $("taraMsg").textContent = "Tocco troppo lontano, riprova (punta della cima)"; return; }
+    if (!(k > 0.4 && k < 2.5)) { disegnaT(); $("taraMsg").textContent = "Punto troppo lontano, riprova (punta della cima)"; return; }
     const zn = base.zoomNum || 1;
     if (Math.abs(zn - 1) < 0.15) {                     // a 1x: campo visivo della fotocamera
       const vecchio = parseFloat(IMP.fov) || 68;
@@ -699,10 +723,10 @@ function taraZoom(base) {
         IMP.zfat = Object.assign({}, IMP.zfat || {}); IMP.zfat[chiave] = Math.round(nuovo * 1000) / 1000; salvaImp();
       }
     }
-    $("taraZ").style.display = "none"; cv.onclick = null;
+    $("taraZ").style.display = "none"; cv.onclick = cv.ontouchstart = cv.ontouchmove = cv.ontouchend = null;
   };
 }
-$("bTaraNo").onclick = () => { $("taraZ").style.display = "none"; $("taraCv").onclick = null; };
+$("bTaraNo").onclick = () => { const c = $("taraCv"); $("taraZ").style.display = "none"; c.onclick = c.ontouchstart = c.ontouchmove = c.ontouchend = null; };
 $("bImp").onclick = () => {
   $("iCorr").value = f1(parseFloat(IMP.corr) || 0, true);   // sempre col segno: +5,0 / -3,0
   $("iGps").value = IMP.gps; $("iRif").value = IMP.rif;
