@@ -131,11 +131,16 @@ function camera(azGeo) {
               (typeof window.orientation === "number" ? window.orientation : 0);
   let f = [-T.Z[0], -T.Z[1], -T.Z[2]];
   let u = ang === 90 ? T.X : (ang === -90 || ang === 270) ? [-T.X[0], -T.X[1], -T.X[2]] : T.Y;
-  const k = 0.35;                                // filtro: 1 = nessuno
+  // 9/12: il profilo deve restare INCOLLATO all'immagine quando si muove il telefono. Il movimento lo danno gli
+  // angoli del telefono (giroscopio, pronti); la bussola da' solo la rotazione d'insieme (dlt), che si filtra a
+  // parte: col metodo B e' gia' costante, col metodo A (bussola diretta, nervosa) si addolcisce.
+  const dltT = dif(azGeo, Math.atan2(f[0], f[1]) * DEG);
+  OR.dlt = OR.dlt == null ? dltT : OR.dlt + dif(dltT, OR.dlt) * (metodo() === "B" ? 0.5 : 0.08);
+  const k = 0.7;                                 // filtro leggero sugli assi (1 = nessuno)
   OR.vF = OR.vF ? unit(OR.vF.map((v, i) => v + k * (f[i] - v))) : f;
   OR.vU = OR.vU ? unit(OR.vU.map((v, i) => v + k * (u[i] - v))) : u;
   f = OR.vF; u = OR.vU;
-  const azF = Math.atan2(f[0], f[1]) * DEG, dlt = dif(azGeo, azF);
+  const dlt = OR.dlt;
   f = ruotaAz(f, dlt); u = ruotaAz(u, dlt);
   if (S.allinEl) {                               // allineamento verticale: ruota attorno all'asse destro
     const r = unit(cross(f, u)), t = S.allinEl * RAD, c = Math.cos(t), s = Math.sin(t);
@@ -146,12 +151,21 @@ function camera(azGeo) {
   u = unit(cross(r, f));
   return { f, u, r };
 }
+// 9/12: ingrandimento vero / dichiarato per ogni zoom tarato (1 a zoom 1); in mezzo in linea retta
+function fattoreZoom(z) {
+  const P = [[1, 1]].concat(Object.entries(IMP.zfat || {}).map(([k, v]) => [parseFloat(k), v]).filter(p => p[0] > 1.05 && p[1] > 0))
+    .sort((a, b) => a[0] - b[0]);
+  if (z <= P[0][0]) return P[0][1];
+  for (let i = 0; i < P.length - 1; i++)
+    if (z <= P[i + 1][0]) return P[i][1] + (P[i + 1][1] - P[i][1]) * (z - P[i][0]) / (P[i + 1][0] - P[i][0]);
+  return P[P.length - 1][1];
+}
 function focale() {                               // pixel CSS per radiante al centro
   const v = $("vid"); if (!v.videoWidth) return null;
   const W = v.clientWidth, H = v.clientHeight, vw = v.videoWidth, vh = v.videoHeight;
   const sc = Math.max(W / vw, H / vh);
   const fv = (Math.max(vw, vh) / 2) / Math.tan((parseFloat(IMP.fov) || 68) / 2 * RAD);
-  return fv * sc * S.zoom;
+  return fv * sc * S.zoom * fattoreZoom(S.zoom);
 }
 function proietta(cam, F, cx, cy, az, el) {
   const v = vettore(az, el), z = dot(v, cam.f);

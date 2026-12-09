@@ -362,7 +362,8 @@ function disegna() {
   // orizzonte: lettura quasi istantanea (0,3 s) perche' profilo e nomi seguano il telefono
   if (typeof orizzonteDisegna === "function") {
     orizzonteAggiorna();
-    const mv = media(0.3), cv = mv ? corretto(mv.az) : null;
+    // 9/12: lettura ISTANTANEA (prima media di 0,3 s: il profilo restava indietro muovendo il telefono)
+    const li = letto(), cv = li != null ? corretto(li) : null;
     orizzonteDisegna(cv && cv.geo != null ? cv.geo : null);
   }
   const m = media(parseFloat(IMP.stab) || 1.5), raw = m ? m.az : null;
@@ -461,7 +462,7 @@ function cattura() {
     const dpr = ov.width / innerWidth;
     try { g.drawImage(ov, v.offsetLeft * dpr, v.offsetTop * dpr, W * dpr, H * dpr, 0, 0, cw, ch); } catch (e) {}
   }
-  return { cv, grezza, geo, zoom: $("bZoom").textContent, ora: new Date(), pos: S.pos };
+  return { cv, grezza, geo, zoom: $("bZoom").textContent, zoomNum: S.zoom, ora: new Date(), pos: S.pos };
 }
 async function foto(base, righeDate, mostra) {
   base = base || cattura();
@@ -680,10 +681,18 @@ function taraZoom(base) {
     const px = scelta.x - O.cx, py = scelta.y - O.cy, rx = x - O.cx, ry = y - O.cy;
     const k = (rx * px + ry * py) / (px * px + py * py);
     if (!(k > 0.4 && k < 2.5)) { $("taraMsg").textContent = "Tocco troppo lontano, riprova (punta della cima)"; return; }
-    const vecchio = parseFloat(IMP.fov) || 68;
-    const nuovo = 2 * Math.atan(Math.tan(vecchio / 2 * RAD) / k) * DEG;
-    if (confirm("Campo visivo a 1×: " + f1(vecchio) + "° → " + f1(nuovo) + "° (fattore " + k.toFixed(3) + "). Lo uso e lo salvo?")) {
-      IMP.fov = Math.round(nuovo * 10) / 10; salvaImp();
+    const zn = base.zoomNum || 1;
+    if (Math.abs(zn - 1) < 0.15) {                     // a 1x: campo visivo della fotocamera
+      const vecchio = parseFloat(IMP.fov) || 68;
+      const nuovo = 2 * Math.atan(Math.tan(vecchio / 2 * RAD) / k) * DEG;
+      if (confirm("Campo visivo a 1×: " + f1(vecchio) + "° → " + f1(nuovo) + "° (fattore " + k.toFixed(3) + "). Lo uso e lo salvo?")) {
+        IMP.fov = Math.round(nuovo * 10) / 10; salvaImp();
+      }
+    } else {                                           // 9/12: altri zoom: fattore proprio (l'iPhone non ingrandisce
+      const chiave = zn.toFixed(1), vecchio = fattoreZoom(zn), nuovo = vecchio * k;   // quanto dichiara)
+      if (confirm("Zoom " + chiave.replace(".", ",") + "×: fattore " + vecchio.toFixed(3) + " → " + nuovo.toFixed(3) + ". Lo uso e lo salvo?")) {
+        IMP.zfat = Object.assign({}, IMP.zfat || {}); IMP.zfat[chiave] = Math.round(nuovo * 1000) / 1000; salvaImp();
+      }
     }
     $("taraZ").style.display = "none"; cv.onclick = null;
   };
@@ -700,7 +709,8 @@ $("bImp").onclick = () => {
   const d = [];
   if (typeof OR !== "undefined") d.push("orizzonte: " + (OR.stato || "—") + (OR.calcT ? " · calcolo " + OR.calcT + " ms" : "") +
     " · trascinamento az " + f2(S.allin || 0, true) + "° · cime di allineamento: " +
-    ((S.punti || []).map(q => q.nome + " " + f2(q.v, true) + "°").join(", ") || "—") + " · el " + f2(S.allinEl || 0, true) + "° · campo visivo " + IMP.fov + "°");
+    ((S.punti || []).map(q => q.nome + " " + f2(q.v, true) + "°").join(", ") || "—") + " · el " + f2(S.allinEl || 0, true) + "° · campo visivo " + IMP.fov + "°" +
+    " · zoom tarati: " + (Object.entries(IMP.zfat || {}).map(([k, v]) => k + "×=" + v).join(", ") || "—"));
   d.push("video della fotocamera: " + ($("vid").videoWidth ? $("vid").videoWidth + " x " + $("vid").videoHeight : "—"));
   d.push("A (bussola del telefono): " + (S.A != null ? f1(S.A) + "°" + (S.accA != null ? " ±" + Math.round(S.accA) : "") : "—"));
   d.push("B (asse fotocamera): " + (S.B != null ? f1(S.B) + "°" : "—") + (S.offset != null ? " · allineato " + Math.round((Date.now() - S.offsetT) / 1000) + " s fa" : ""));
@@ -728,7 +738,7 @@ $("bSegno").onclick = () => {
   $("iCorr").value = (t.startsWith("-") || t.startsWith("−") ? "+" : "-") + n;
 };
 $("bChiudiImp").onclick = () => { $("pImp").style.display = "none"; };
-$("bAzzera").onclick = () => { S.allin = 0; S.allinEl = 0; S.punti = []; $("bAzzera").textContent = "Allineamento azzerato"; };
+$("bAzzera").onclick = () => { OR.dlt = null; S.allin = 0; S.allinEl = 0; S.punti = []; $("bAzzera").textContent = "Allineamento azzerato"; };
 function mostraLista() {
   const el = cerca($("iCerca").value);
   $("cimaStato").textContent = !S.pos ? "Serve la posizione GPS per l'elenco delle cime." :
