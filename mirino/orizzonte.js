@@ -195,10 +195,21 @@ function orizzonteDisegna(azGeo) {
   const yTesto = Math.max(y0 + 6, suB + 6);
   const prese = [], passo = 20;                 // 8/12: meno nomi ammassati
   let vicina = null;
+  // 9/12: precedenza a chi SI VEDE di piu' (elevazione sullo schermo), non alla quota: una cima alta ma lontana
+  // (Coglians a 70 km) non deve togliere il nome a una vicina ben visibile (Rest a 37 km). La cima scelta con
+  // "Cima" ha sempre il nome. Bonus a chi sta sulla linea dell'orizzonte (cresta in vista).
+  const cand = [];
   for (const c of OR.cime) {
     if (Math.abs(dif(c.az, azGeo)) > semi) continue;
     const p = proietta(cam, F, cx, cy, c.az, c.el);
     if (!p || p[0] < x0 || p[0] > x1) continue;
+    const i = ((Math.round(c.az / OR_PASSO) % OR.el.length) + OR.el.length) % OR.el.length;
+    const sulCrinale = c.el >= OR.el[i] - 0.0015;
+    const scelta = S.cima && S.cima.nome === c.nome && Math.abs((S.cima.lat || 0) - c.lat) < 1e-4;
+    cand.push({ c, p, pr: (scelta ? 100 : 0) + c.el * DEG + (sulCrinale ? 1 : 0) });
+  }
+  cand.sort((a, b) => b.pr - a.pr);
+  for (const { c, p } of cand) {
     if (prese.some(x => Math.abs(x - p[0]) < passo)) continue;
     prese.push(p[0]);
     if (prese.length > 35) break;
