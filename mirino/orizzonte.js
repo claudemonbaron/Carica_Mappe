@@ -7,7 +7,7 @@
 "use strict";
 const DEM_N = 601, DEM_PASSO = 1 / 600;          // 6 secondi d'arco, ~185 m in latitudine
 const R_TERRA = 6371008.8, K_RIFR = 0.13;        // rifrazione atmosferica standard
-const OR_KM = 100;                               // fin dove si guarda
+const OR_KM = 130;                               // fin dove si guarda (10/12: 130, per Finsteraarhorn dal Giura e Triglav da Pordenone)
 const OR_PASSO = 0.1;                            // gradi tra un raggio e l'altro
 const OCCHIO = 1.7;                              // metri sopra il terreno
 const OR = { tess: {}, h0: null, pos: null, el: null, dist: null, cime: [], stato: "", calcT: 0, staCalcolando: false,
@@ -43,10 +43,19 @@ function quota(lat, lon) {                        // bilineare; null se manca la
   const a = fy - i, b = fx - j, n = DEM_N;
   return (1 - a) * ((1 - b) * t[i * n + j] + b * t[i * n + j + 1]) + a * ((1 - b) * t[(i + 1) * n + j] + b * t[(i + 1) * n + j + 1]);
 }
+// 10/12: quota dell'osservatore = la piu' alta dei 4 punti della griglia attorno. Le quote sono il MASSIMO di
+// celle da ~185 m: con la quota interpolata, chi sta su una cima o un crinale (Mont Raimeux) si trovava "sotto"
+// la cella accanto e a 100 m vedeva un muro di 2,5 gradi che nascondeva le Alpi.
+function quotaOsservatore(lat, lon) {
+  const la = Math.floor(lat), lo = Math.floor(lon), t = OR.tess[la + "_" + lo];
+  if (!(t instanceof Int16Array)) return null;
+  const i = Math.min(Math.floor((la + 1 - lat) / DEM_PASSO), DEM_N - 2), j = Math.min(Math.floor((lon - lo) / DEM_PASSO), DEM_N - 2);
+  return Math.max(t[i * DEM_N + j], t[i * DEM_N + j + 1], t[(i + 1) * DEM_N + j], t[(i + 1) * DEM_N + j + 1]);
+}
 // angolo di elevazione (radianti) di un punto a distanza d (m) e quota h, visto da quota h0
 const elev = (h, d, h0) => Math.atan((h - h0 - d * d * (1 - K_RIFR) / (2 * R_TERRA)) / d);
 // distanze dei campioni lungo un raggio: fitti vicino, radi lontano
-const OR_DIST = (() => { const a = []; let d = 60; while (d <= OR_KM * 1000) { a.push(d); d += Math.max(60, d * 0.006); } return a; })();
+const OR_DIST = (() => { const a = []; let d = 150; while (d <= OR_KM * 1000) { a.push(d); d += Math.max(60, d * 0.006); } return a; })();
 
 async function orizzonteAggiorna() {
   if (IMP.oriz !== "1" || !S.pos || OR.staCalcolando) return;
@@ -63,7 +72,7 @@ async function orizzonteAggiorna() {
     if (!(OR.tess[demChiave(lat0, lon0)] instanceof Int16Array)) { OR.stato = "orizzonte: quote non disponibili qui"; return; }
     OR.stato = "orizzonte: calcolo";
     await new Promise(r => setTimeout(r, 30));
-    const h0 = (quota(lat0, lon0) || 0) + OCCHIO;
+    const h0 = (quotaOsservatore(lat0, lon0) || quota(lat0, lon0) || 0) + OCCHIO;
     const nR = Math.round(360 / OR_PASSO), el = new Float32Array(nR), di = new Float32Array(nR);
     const cl = Math.cos(lat0 * RAD), mLat = 1 / 111195, mLon = 1 / (111195 * cl);
     const t0 = performance.now();
