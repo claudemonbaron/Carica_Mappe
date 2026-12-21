@@ -104,15 +104,15 @@ const pyJson = (codice) => JSON.parse(py.runPython(codice));
 let LINGUA = "it";
 const TW = {
   python: ["Carico Python nel browser (la prima volta circa 30 MB)…", "Loading Python in the browser (about 30 MB the first time)…", "Chargement de Python dans le navigateur (environ 30 Mo la première fois)…",
-           "Lade Python in den Browser (beim ersten Mal etwa 30 MB)…", "Cargo Python en el navegador (la primera vez unos 30 MB)…"],
-  ezdxf: ["Carico ezdxf…", "Loading ezdxf…", "Chargement d'ezdxf…", "Lade ezdxf…", "Cargo ezdxf…"],
+           "Lade Python in den Browser (beim ersten Mal etwa 30 MB)…", "Cargo Python en el navegador (la primera vez unos 30 MB)…", "Nalagam Python v brskalnik (prvič približno 30 MB)…"],
+  ezdxf: ["Carico ezdxf…", "Loading ezdxf…", "Chargement d'ezdxf…", "Lade ezdxf…", "Cargo ezdxf…", "Nalagam ezdxf…"],
   leggo: ["Leggo il programma e gli elenchi dal Drive…", "Reading the program and the lists from Drive…", "Lecture du programme et des listes depuis le Drive…",
-          "Lese Programm und Listen vom Drive…", "Leo el programa y las listas del Drive…"],
+          "Lese Programm und Listen vom Drive…", "Leo el programa y las listas del Drive…", "Berem program in sezname z Drive-a…"],
   scarico: ["Scarico {0} file DXF{1} dal Drive ({2} MB in tutto)…", "Downloading {0} DXF files{1} from Drive ({2} MB in all)…", "Téléchargement de {0} fichiers DXF{1} depuis le Drive ({2} Mo en tout)…",
-            "Lade {0} DXF-Dateien{1} vom Drive ({2} MB insgesamt)…", "Descargo {0} archivos DXF{1} del Drive ({2} MB en total)…"],
-  tessere: [" e {0} tessere del terreno ({1} MB)", " and {0} terrain tiles ({1} MB)", " et {0} tuiles de terrain ({1} Mo)", " und {0} Geländekacheln ({1} MB)", " y {0} teselas de terreno ({1} MB)"],
+            "Lade {0} DXF-Dateien{1} vom Drive ({2} MB insgesamt)…", "Descargo {0} archivos DXF{1} del Drive ({2} MB en total)…", "Prenašam {0} datotek DXF{1} z Drive-a (skupaj {2} MB)…"],
+  tessere: [" e {0} tessere del terreno ({1} MB)", " and {0} terrain tiles ({1} MB)", " et {0} tuiles de terrain ({1} Mo)", " und {0} Geländekacheln ({1} MB)", " y {0} teselas de terreno ({1} MB)", " in {0} ploščic terena ({1} MB)"],
 };
-function tw(k, ...v) { let x = TW[k][["it", "en", "fr", "de", "es"].indexOf(LINGUA)] || TW[k][0]; v.forEach((y, i) => { x = x.split("{" + i + "}").join(y); }); return x; }
+function tw(k, ...v) { let x = TW[k][["it", "en", "fr", "de", "es", "sl"].indexOf(LINGUA)] || TW[k][0]; v.forEach((y, i) => { x = x.split("{" + i + "}").join(y); }); return x; }
 function linguaPython() { try { if (py) py.runPython("import estrarre_mappe as _E\n_E.LINGUA = " + JSON.stringify(LINGUA)); } catch (e) {} }
 
 // ---------------------------------------------------------------- comandi
