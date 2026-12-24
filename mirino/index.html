@@ -41,6 +41,8 @@
   #avv { font-size:14px; color:#ffd24a; margin-top:3px; min-height:1em; }
   #giu { position:fixed; left:0; right:0; bottom:0; padding:8px 8px calc(env(safe-area-inset-bottom) + 10px); background:var(--p);
     display:flex; gap:8px; justify-content:space-between; }
+  #giu button { padding:12px 2px; font-size:14px; min-width:0; }
+  #giu #bImp { flex:1.6; }
   button { font:inherit; color:#fff; background:#333; border:1px solid #666; border-radius:10px; padding:12px 6px; flex:1; }
   button.su { background:#b3121b; border-color:#e44; }
   #cima { position:fixed; left:12px; right:12px; bottom:calc(env(safe-area-inset-bottom) + 76px); background:var(--p);
@@ -108,6 +110,7 @@
 <div id="giu">
   <button id="bFissa" class="su">Fissa</button>
   <button id="bZoom">1×</button>
+  <button id="bLuce">Luce</button>
   <button id="bFoto">Foto</button>
   <button id="bCima">Cima</button>
   <button id="bImp">Impostazioni</button>
@@ -157,7 +160,7 @@
   <select id="iInq"><option value="p">tutto schermo</option><option value="q">quadrata 1:1</option></select>
   <div class="riga"><button id="bSalva" class="su">Salva</button><button id="bChiudiImp">Chiudi</button></div>
   <p id="diag"></p>
-  <p>Prova TopoRescue, 6 dicembre 2026. Declinazione: World Magnetic Model 2025. Cime: elenco di Estrarre Mappe.</p>
+  <p>Prova TopoRescue, 24 dicembre 2026. Declinazione: World Magnetic Model 2025. Cime: elenco di Estrarre Mappe.</p>
 </div>
 
 <div id="pCima" class="pann">
@@ -178,7 +181,7 @@ const f1 = (x, s) => (s && x > 0 ? "+" : "") + x.toFixed(1).replace(".", ",");
 const f2 = (x, s) => (s && x > 0 ? "+" : "") + x.toFixed(2).replace(".", ",");
 
 // ------------------------------------------------------------------ impostazioni (localStorage, con try)
-const IMP = { corr: 0, gps: "1", rif: "m", met: "auto", med: 2, stab: 1.5, att: 3, inq: "p", oriz: "1", fov: 68 };
+const IMP = { corr: 0, gps: "1", rif: "m", met: "auto", med: 2, stab: 1.5, att: 3, inq: "p", oriz: "1", fov: 68, luce: 0 };
 function leggiImp() { try { Object.assign(IMP, JSON.parse(localStorage.getItem("mirino_imp") || "{}")); } catch (e) {} }
 function salvaImp() { try { localStorage.setItem("mirino_imp", JSON.stringify(IMP)); } catch (e) {} }
 leggiImp(); IMP.corr = Math.round(dif(parseFloat(IMP.corr) || 0, 0) * 10) / 10;   // 355 salvato prima -> -5
@@ -440,6 +443,23 @@ function conto(sec, testo, poi) {
 // cattura(): solo l'immagine, come si vede (stesso zoom). componi(): croce e valori sopra, poi anteprima.
 // 7/12: con Fissa l'immagine si prende da sola alla fine dell'attesa (quando si comincia a misurare), cosi'
 // la foto e' quella mirata e non quella del momento in cui si tocca il pulsante.
+// 24/12: LUCE. Montagne scure contro il cielo o nella foschia: luminosita' e contrasto dell'immagine (non della misura).
+const LUCI = [["Luce", 1, 1], ["Luce 1", 1.45, 1.15], ["Luce 2", 2.1, 1.25], ["Foschia", 0.85, 2.1]];
+function mettiLuce() {
+  const [t, b, c] = LUCI[IMP.luce] || LUCI[0];
+  $("bLuce").textContent = t;
+  $("vid").style.filter = IMP.luce ? "brightness(" + b + ") contrast(" + c + ")" : "";
+}
+$("bLuce").onclick = () => { IMP.luce = ((parseInt(IMP.luce) || 0) + 1) % LUCI.length; salvaImp(); mettiLuce(); };
+mettiLuce();
+function luceSuFoto(g, w, h) {                            // la foto come si vede (Safari non ha i filtri nel canvas)
+  if (!IMP.luce) return;
+  const [, b, c] = LUCI[IMP.luce], T = new Uint8ClampedArray(256);
+  for (let i = 0; i < 256; i++) T[i] = ((Math.min(1, i / 255 * b) - 0.5) * c + 0.5) * 255;
+  const d = g.getImageData(0, 0, w, h), p = d.data;
+  for (let i = 0; i < p.length; i += 4) { p[i] = T[p[i]]; p[i + 1] = T[p[i + 1]]; p[i + 2] = T[p[i + 2]]; }
+  g.putImageData(d, 0, 0);
+}
 function cattura() {
   const v = $("vid");
   if (!v.videoWidth) return null;
@@ -452,6 +472,7 @@ function cattura() {
   const cv = document.createElement("canvas"); cv.width = cw; cv.height = ch;
   const g = cv.getContext("2d");
   g.drawImage(v, sx, sy, sw, sh, 0, 0, cw, ch);
+  try { luceSuFoto(g, cw, ch); } catch (e) {}
   // copia senza disegni + posizioni dei nomi: servono per tarare lo zoom toccando la cima vera sulla foto ferma
   const grezza = document.createElement("canvas"); grezza.width = cw; grezza.height = ch;
   grezza.getContext("2d").drawImage(cv, 0, 0);
@@ -582,6 +603,11 @@ $("bFissa").onclick = () => conto(parseFloat(IMP.att) || 0, "misuro", () => {
   S.scatto = cattura();                                   // l'immagine mirata, presa da sola
   setTimeout(() => { $("conto").style.display = "none"; fissaOra(sec); }, sec * 1000);
 });
+function avviso(t) {                                      // scritta che sparisce da sola
+  const d = document.createElement("div"); d.textContent = t;
+  d.style.cssText = "position:fixed;left:12px;right:12px;top:45%;background:rgba(0,0,0,.8);border-radius:10px;padding:12px;text-align:center;pointer-events:none";
+  document.body.appendChild(d); setTimeout(() => d.remove(), 4000);
+}
 function fissaOra(sec) {
   const m = media(sec);
   if (!m) return;
@@ -624,12 +650,20 @@ function fissaOra(sec) {
       const bz = document.createElement("button"); bz.textContent = "Tara lo zoom";
       $("fisso").querySelector(".riga").appendChild(bz);
       bz.onclick = () => taraZoom(base);
+      if (geo && base.geo.or.cam) {
+        const ba = document.createElement("button"); ba.className = "su"; ba.textContent = "Allinea sulla foto";
+        const r2 = document.createElement("div"); r2.className = "riga"; r2.appendChild(ba); $("fisso").insertBefore(r2, $("fisso").querySelector(".riga"));
+        ba.onclick = () => taraZoom(base, { h: norm(m.az + (parseFloat(IMP.corr) || 0)) });
+      }
     }
   } else $("fisso").innerHTML = h;
   $("bRiprendi").onclick = () => { S.fermo = false; $("fisso").style.display = "none"; };
   if (allinea) $("bAllinea").onclick = () => {        // da qui in poi profilo e azimut corretti su quella cima
     const h = norm(m.az + (parseFloat(IMP.corr) || 0));
-    const v = Math.round((allinAz(h) + allinea.sc) * 100) / 100;
+    // 24/12: lo spostamento fatto col dito entra nel punto di QUESTA cima e riparte da zero; prima restava per tutte le
+    // direzioni e, allineando la seconda cima, spostava la prima
+    const v = Math.round(((S.allin || 0) + allinAz(h) + allinea.sc) * 100) / 100;
+    S.allin = 0;
     S.punti = (S.punti || []).filter(q => Math.abs(dif(q.h, h)) > 5);     // stessa direzione: sostituisce
     S.punti.push({ h, v, nome: allinea.nome });
     S.fermo = false; $("fisso").style.display = "none";
@@ -643,7 +677,21 @@ function fissaOra(sec) {
 // ------------------------------------------------------------------ taratura dello zoom (campo visivo) sulla foto ferma
 // 8/12: si tocca il NOME di una cima lontana dal centro, poi dove la cima e' DAVVERO nella foto. Il rapporto tra le
 // distanze dal centro (vera / disegnata) corregge il campo visivo: tan(fov/2) nuovo = tan(fov/2) / k.
-function taraZoom(base) {
+// 24/12: modo = null (zoom) oppure { h, nome } = ALLINEA SULLA FOTO FERMA (a mano libera la croce non sta mai sulla punta):
+// si tocca la cima disegnata, poi la punta vera; lo scarto in gradi (anche in altezza) diventa l'allineamento di quella cima.
+function direzioneFoto(O, x, y) {
+  const c = O.cam, a = (x - O.cx) / O.F, b = (y - O.cy) / O.F, d = [0, 1, 2].map(i => c.f[i] + c.r[i] * a - c.u[i] * b);
+  return { az: Math.atan2(d[0], d[1]) * DEG, el: Math.atan2(d[2], Math.hypot(d[0], d[1])) * DEG };
+}
+function allineaSuFoto(O, cima, x, y, h) {
+  const a = direzioneFoto(O, cima.x, cima.y), b = direzioneFoto(O, x, y), da = dif(a.az, b.az), de = a.el - b.el;
+  const v = Math.round((allinTot(h) + da) * 100) / 100;
+  S.punti = (S.punti || []).filter(q => Math.abs(dif(q.h, h)) > 5);
+  S.punti.push({ h, v, nome: cima.nome });
+  S.allin = 0; S.allinEl = Math.round(((S.allinEl || 0) + de) * 100) / 100;
+  return { da, de };
+}
+function taraZoom(base, modo) {
   const T = base.geo, O = T.or, cv = $("taraCv"), dpr = window.devicePixelRatio || 1;
   $("taraZ").style.display = "block";
   cv.width = Math.round(innerWidth * dpr); cv.height = Math.round(innerHeight * dpr);
@@ -651,19 +699,21 @@ function taraZoom(base) {
   let scelta = null;
   const disegnaT = () => {
     g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, innerWidth, innerHeight);
-    g.drawImage(base.grezza, T.x0, T.y0, T.W, T.H);
+    g.drawImage(modo && !scelta ? base.cv : base.grezza, T.x0, T.y0, T.W, T.H);
     g.strokeStyle = "#ff2a2a"; g.lineWidth = 1;
     g.beginPath(); g.moveTo(O.cx - 20, O.cy); g.lineTo(O.cx + 20, O.cy); g.moveTo(O.cx, O.cy - 20); g.lineTo(O.cx, O.cy + 20); g.stroke();
     g.font = "13px -apple-system, Helvetica, Arial, sans-serif";
     for (const e of O.et) {
       const s = scelta === e;
+      if (modo && scelta && !s) continue;                    // allinea: resta solo la cima scelta
       g.fillStyle = s ? "#ffd24a" : "#ff2a2a"; g.beginPath(); g.arc(e.x, e.y, s ? 5 : 3.5, 0, 7); g.fill();
+      if (modo && !scelta) continue;                         // i nomi sono gia' nella foto
       g.save(); g.translate(e.x + 4, e.y - 8); g.rotate(-Math.PI / 2);
       g.lineWidth = 3; g.strokeStyle = "rgba(0,0,0,.8)"; g.strokeText(e.nome, 0, 0); g.fillStyle = s ? "#ffd24a" : "#fff"; g.fillText(e.nome, 0, 0);
       g.restore();
     }
   };
-  $("taraMsg").textContent = "1) Tocca il NOME (o il puntino) di una cima lontana dal centro (es. Monte Rest)";
+  $("taraMsg").textContent = modo ? "1) Tocca il NOME (o il puntino) di una cima che riconosci nella foto" : "1) Tocca il NOME (o il puntino) di una cima lontana dal centro (es. Monte Rest)";
   disegnaT();
   cv.onclick = ev => {
     const x = ev.clientX, y = ev.clientY;
@@ -676,7 +726,7 @@ function taraZoom(base) {
         if (d < md) { md = d; m = e; }
       }
       if (!m) return;
-      if (Math.hypot(m.x - O.cx, m.y - O.cy) < 0.15 * Math.min(innerWidth, innerHeight)) {
+      if (!modo && Math.hypot(m.x - O.cx, m.y - O.cy) < 0.15 * Math.min(innerWidth, innerHeight)) {
         $("taraMsg").textContent = "Troppo vicina al centro: scegli una cima piu' lontana dalla croce"; return;
       }
       scelta = m; disegnaT();
@@ -692,10 +742,10 @@ function taraZoom(base) {
     const kx = base.grezza.width / T.W, ky = base.grezza.height / T.H;
     const gx = (x - T.x0) * kx, gy = (y - T.y0) * ky, mw = (R / Z) * kx, mh = (R / Z) * ky;
     g.save(); g.beginPath(); g.arc(lx, ly, R, 0, 7); g.clip();
-    g.fillStyle = "#000"; g.fillRect(lx - R, ly - R, 2 * R, 2 * R);
+    g.globalAlpha = 0.65;                                  // 24/12: lente trasparente, senza fondo nero (oscurava la foto)
     g.drawImage(base.grezza, gx - mw, gy - mh, 2 * mw, 2 * mh, lx - R, ly - R, 2 * R, 2 * R);
     g.restore();
-    g.strokeStyle = "#fff"; g.lineWidth = 2; g.beginPath(); g.arc(lx, ly, R, 0, 7); g.stroke();
+    g.strokeStyle = "rgba(255,255,255,.8)"; g.lineWidth = 1; g.beginPath(); g.arc(lx, ly, R, 0, 7); g.stroke();
     g.strokeStyle = "#ff2a2a"; g.lineWidth = 1;
     g.beginPath(); g.moveTo(lx - R, ly); g.lineTo(lx - 6, ly); g.moveTo(lx + 6, ly); g.lineTo(lx + R, ly);
     g.moveTo(lx, ly - R); g.lineTo(lx, ly - 6); g.moveTo(lx, ly + 6); g.lineTo(lx, ly + R); g.stroke();
@@ -707,6 +757,13 @@ function taraZoom(base) {
     if (!scelta || !ult) return;
     ev.preventDefault();
     const [x, y] = ult; ult = null;
+    if (modo) {
+      const nome = scelta.nome, r = allineaSuFoto(O, scelta, x, y, modo.h);
+      $("taraZ").style.display = "none"; cv.onclick = cv.ontouchstart = cv.ontouchmove = cv.ontouchend = null;
+      $("fisso").style.display = "none"; S.fermo = false;
+      $("conto").style.display = "none"; avviso("Allineato su " + nome + ": " + f1(r.da, true) + "° di lato, " + f1(r.de, true) + "° in altezza");
+      return;
+    }
     const px = scelta.x - O.cx, py = scelta.y - O.cy, rx = x - O.cx, ry = y - O.cy;
     const k = (rx * px + ry * py) / (px * px + py * py);
     if (!(k > 0.4 && k < 2.5)) { disegnaT(); $("taraMsg").textContent = "Punto troppo lontano, riprova (punta della cima)"; return; }
@@ -751,7 +808,8 @@ $("bImp").onclick = () => {
 };
 $("bSalva").onclick = () => {
   const c = parseFloat(String($("iCorr").value).replace(",", ".").replace("−", "-"));
-  IMP.corr = isNaN(c) ? 0 : Math.round(dif(c, 0) * 10) / 10;      // sempre tra -180 e +180 IMP.rif = $("iRif").value; IMP.met = $("iMet").value;
+  IMP.corr = isNaN(c) ? 0 : Math.round(dif(c, 0) * 10) / 10;      // sempre tra -180 e +180
+  IMP.rif = $("iRif").value; IMP.met = $("iMet").value;         // 24/12: erano finite nel commento, non si salvavano
   const md = parseFloat(String($("iMed").value).replace(",", ".")); IMP.med = isNaN(md) || md <= 0 ? 2 : Math.min(md, 10);
   const sb = parseFloat(String($("iStab").value).replace(",", ".")); IMP.stab = isNaN(sb) || sb <= 0 ? 1.5 : Math.min(sb, 5);
   const at = parseFloat(String($("iAtt").value).replace(",", ".")); IMP.att = isNaN(at) || at < 0 ? 3 : Math.min(at, 15);
@@ -781,6 +839,6 @@ $("iCerca").oninput = mostraLista;
 $("bNoCima").onclick = () => { S.cima = null; $("pCima").style.display = "none"; };
 $("bChiudiCima").onclick = () => { $("pCima").style.display = "none"; };
 </script>
-<script src="orizzonte.js"></script>
+<script src="orizzonte.js?v=2412b"></script>
 </body>
 </html>

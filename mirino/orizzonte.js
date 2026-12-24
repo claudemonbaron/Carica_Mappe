@@ -202,7 +202,7 @@ function orizzonteDisegna(azGeo) {
   // profilo
   const semi = Math.min(85, Math.atan(Math.hypot(W, H) / 2 / F) * DEG + 2);
   const nR = OR.el.length, r0 = Math.round(dif(azGeo, 0) / OR_PASSO);
-  g.lineWidth = 2.2; g.strokeStyle = "#ff1a1a"; g.shadowColor = "#000"; g.shadowBlur = 3;   // 8/12: rosso vivo
+  g.lineWidth = 1.2; g.strokeStyle = "#ff1a1a"; g.shadowColor = "#000"; g.shadowBlur = 1.5;   // 8/12: rosso vivo; 24/12: piu' sottile (era 2.2)
   g.beginPath(); let su = false;
   for (let k = -Math.ceil(semi / OR_PASSO); k <= Math.ceil(semi / OR_PASSO); k++) {
     const i = ((r0 + k) % nR + nR) % nR;
@@ -258,7 +258,7 @@ function orizzonteDisegna(azGeo) {
     g.strokeText(t, 0, 0, 0.45 * H); g.fillText(t, 0, 0, 0.45 * H); g.restore();
   }
   g.restore();
-  OR.ultimo = { F, cx, cy, et };
+  OR.ultimo = { F, cx, cy, et, cam };
   if (vicina) OR.sel = vicina.c;
 }
 
